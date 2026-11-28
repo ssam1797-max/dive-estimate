@@ -331,7 +331,12 @@ export function VoucherForm({
           return setError(`전표는 저장됐지만 ${kind === "purchase" ? "출금" : "입금"} 기록은 실패했어요: ${r2.error}`);
         }
       }
-      router.push(`/erp/vouchers/${res.id}?saved=1`);
+      if (initial) {
+        router.push(`/erp/vouchers/${res.id}?saved=1`);
+      } else {
+        // 새 전표는 저장 후 빈 입력 화면으로 — 같은 종류·날짜로 이어서 입력하기 쉽게
+        router.push(`/erp/vouchers/new?kind=${kind}&date=${date}&saved=${res.id}`);
+      }
       router.refresh();
     } catch {
       setError("저장 중 연결이 끊겼어요. 잠시 후 다시 시도해주세요.");
