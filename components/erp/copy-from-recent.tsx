@@ -89,12 +89,15 @@ export function CopyFromRecent({
             const n = keys.filter((x) => checked.has(x)).length;
             const open = openId === v.id;
             const total = v.lines.reduce((s, l) => s + l.amount + l.vat, 0);
+            // 거래처 대신 품목 이름을 크게 보여준다
+            const names = v.lines.map(lineName).filter((n) => n.trim() !== "");
+            const title = names.length > 1 ? `${names[0]} 외 ${names.length - 1}건` : (names[0] ?? "(품목 없음)");
             return (
               <li key={v.id}>
                 <div className="flex items-center gap-2 px-3 py-2">
                   <input
                     type="checkbox"
-                    aria-label={`${v.voucher_date} ${v.partner_name ?? ""} 전체 선택`}
+                    aria-label={`${v.voucher_date} ${title} 전체 선택`}
                     className="size-4 shrink-0 accent-primary"
                     checked={n > 0 && n === keys.length}
                     ref={(el) => {
@@ -108,7 +111,7 @@ export function CopyFromRecent({
                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{v.partner_name ?? "거래처 없음"}</span>
+                      <span className="block truncate font-medium" title={names.join(", ")}>{title}</span>
                       <span className="block text-xs text-muted-foreground">
                         {v.voucher_date.slice(2).replace(/-/g, ".")} · {v.lines.length}줄 · {formatWon(total)}원
                       </span>
