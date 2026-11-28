@@ -10,7 +10,7 @@ import { matchesKoreanSearch } from "@/lib/hangul";
 import { saveItemAction } from "@/lib/erp/actions";
 import { formatQty, formatWon } from "@/lib/erp/format";
 import { VAT_TYPE_LABEL, type ItemGroup, type ItemInput } from "@/lib/erp/types";
-import type { ItemWithStock } from "@/lib/erp/compute";
+import { isLowStock, type ItemWithStock } from "@/lib/erp/compute";
 import { cn } from "@/lib/utils";
 
 export const EMPTY_ITEM: ItemInput = {
@@ -94,7 +94,7 @@ export function ItemManager({ items, groups }: { items: ItemWithStock[]; groups:
             {rows.map((i) => (
               <tr key={i.id} className="cursor-pointer hover:bg-accent/50" onClick={() => setEditing({ ...i })}>
                 <td className="px-3 py-2">
-                  <span className="font-medium">{i.name}</span>
+                  <span className={cn("font-medium", isLow(i) && "text-rose-700 dark:text-rose-400")}>{i.name}</span>
                   {i.spec && <span className="text-muted-foreground"> · {i.spec}</span>}
                   {!i.active && <span className="ml-2 text-xs text-muted-foreground">(사용 안 함)</span>}
                 </td>
@@ -113,11 +113,11 @@ export function ItemManager({ items, groups }: { items: ItemWithStock[]; groups:
                 </td>
                 <td className={cn(
                     "whitespace-nowrap px-3 py-2 text-right tabular-nums",
-                    (i.stock ?? 0) < 0 && "bg-rose-50 font-semibold text-rose-700 dark:bg-rose-950/40 dark:text-rose-400"
+                    isLow(i) && "bg-rose-50 font-semibold text-rose-700 dark:bg-rose-950/40 dark:text-rose-400"
                   )}>
                   {i.track_stock ? `${formatQty(i.stock)} ${i.unit ?? ""}` : <span className="text-muted-foreground">관리 안 함</span>}
                   {isLow(i) && (
-                    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                    <span className="ml-1.5 rounded bg-rose-600 px-1.5 py-0.5 text-xs font-medium text-white">
                       부족
                     </span>
                   )}
@@ -309,9 +309,9 @@ export function ItemForm({
   );
 }
 
-/** 적정재고를 정했고 현재고가 그보다 적으면 부족 */
+/** 재고 부족(현재고 마이너스이거나 적정재고보다 적음) */
 export function isLow(i: ItemWithStock): boolean {
-  return i.track_stock && i.min_stock != null && (i.stock ?? 0) < i.min_stock;
+  return isLowStock(i);
 }
 
 /** 경영박사처럼 매입가 대비 이익률(%)을 가격 옆에 보여준다 */
