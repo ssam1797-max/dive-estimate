@@ -309,7 +309,7 @@ export function ItemForm({
   );
 }
 
-/** 재고 부족(현재고 0 이하이거나 적정재고보다 적음) */
+/** 재고 부족(현재고 마이너스이거나 적정재고보다 적음) */
 export function isLow(i: ItemWithStock): boolean {
   return isLowStock(i);
 }
