@@ -105,6 +105,16 @@ export function partnersWithBalance(data: ErpData): PartnerWithBalance[] {
 
 export type ItemWithStock = Item & { stock: number | null; group_name: string | null };
 
+/**
+ * 재고 부족: 재고관리 품목인데 현재고가 0 이하이거나, 적정재고를 정했고 그보다 적을 때.
+ * (품목·재고 목록, 전표 품목 선택, 재고보고서에서 빨간색으로 보여준다)
+ */
+export function isLowStock(i: { track_stock: boolean; stock: number | null; min_stock: number | null }): boolean {
+  if (!i.track_stock) return false;
+  const stock = i.stock ?? 0;
+  return stock <= 0 || (i.min_stock != null && stock < i.min_stock);
+}
+
 export function itemsWithStock(data: ErpData): ItemWithStock[] {
   const kindById = new Map(data.vouchers.map((v) => [v.id, v.kind]));
   const net = new Map<number, number>();

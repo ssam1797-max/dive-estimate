@@ -15,7 +15,7 @@ import { PartnerForm } from "@/components/erp/partner-form";
 import { CopyFromRecent, type CopiedLine } from "@/components/erp/copy-from-recent";
 import { cn } from "@/lib/utils";
 import { convertEstimateAction, deleteVoucherAction, saveVoucherAction } from "@/lib/erp/actions";
-import { partnerDelta, salePriceFor, vatFor } from "@/lib/erp/compute";
+import { isLowStock, partnerDelta, salePriceFor, vatFor } from "@/lib/erp/compute";
 import { formatQty, formatWon } from "@/lib/erp/format";
 import {
   ITEMIZED_KINDS,
@@ -140,9 +140,14 @@ export function VoucherForm({
         .map((i) => ({
           value: String(i.id),
           label: i.name,
-          description: [i.spec, i.group_name, i.track_stock ? `재고 ${formatQty(i.stock)}` : null]
+          description: [
+            i.spec,
+            i.group_name,
+            i.track_stock ? `재고 ${formatQty(i.stock)}${isLowStock(i) ? " (부족)" : ""}` : null,
+          ]
             .filter(Boolean)
             .join(" · "),
+          danger: isLowStock(i),
         })),
     [items]
   );
@@ -516,7 +521,17 @@ export function VoucherForm({
                           {kind !== "purchase" && ` · 판매가 A ${formatWon(item.sale_price)}`}
                           {kind !== "purchase" && item.sale_price_b != null && ` / B ${formatWon(item.sale_price_b)}`}
                           {kind !== "purchase" && item.sale_price_c != null && ` / C ${formatWon(item.sale_price_c)}`}
-                          {item.track_stock && ` · 현재고 ${formatQty(item.stock)}`}
+                          {item.track_stock && (
+                            <span className={cn(isLowStock(item) && "font-semibold text-rose-600 dark:text-rose-400")}>
+                              {` · 현재고 ${formatQty(item.stock)}`}
+                              {isLowStock(item) && " (부족)"}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {item?.track_stock && (kind === "sale" || kind === "estimate") && l.qty > (item.stock ?? 0) && (
+                        <div className="mt-1 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                          재고 부족 — 현재고 {formatQty(item.stock)}개보다 {formatQty(l.qty - (item.stock ?? 0))}개 많아요
                         </div>
                       )}
                       {item && partnerId && (kind === "sale" || kind === "purchase" || kind === "estimate") && (() => {

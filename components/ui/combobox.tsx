@@ -12,6 +12,8 @@ export interface ComboboxOption {
   description?: string;
   /** 화면에는 안 보이지만 검색에 함께 쓰는 말 (예: 거래처의 대표자·담당자 이름) */
   keywords?: string;
+  /** true면 이름·설명을 빨간색으로(예: 재고 부족 품목) */
+  danger?: boolean;
 }
 
 interface ComboboxProps {
@@ -274,12 +276,18 @@ export function Combobox({
                     )}
                   />
                   <span className="flex min-w-0 flex-col">
-                    <span className="truncate" title={option.label}>
+                    <span
+                      className={cn("truncate", option.danger && "font-medium text-rose-600 dark:text-rose-400")}
+                      title={option.label}
+                    >
                       {option.label}
                     </span>
                     {option.description && (
                       <span
-                        className="truncate text-xs text-muted-foreground"
+                        className={cn(
+                          "truncate text-xs",
+                          option.danger ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground"
+                        )}
                         title={option.description}
                       >
                         {option.description}

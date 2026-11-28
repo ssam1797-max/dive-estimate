@@ -231,7 +231,7 @@ export function stockReport(data: ErpData, from: string, to: string) {
         cost: i.purchase_price,
         value: stock * i.purchase_price,
         min: i.min_stock,
-        low: i.min_stock != null && stock < i.min_stock,
+        low: stock <= 0 || (i.min_stock != null && stock < i.min_stock),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
