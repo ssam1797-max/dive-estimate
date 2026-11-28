@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -14,6 +14,10 @@ const TABS = [
 
 export function ErpSubnav() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // 현황 달력에서 날짜를 골라 둔 상태면 [+ 전표 입력]도 그 날짜로 연다
+  const day = pathname === "/erp" ? searchParams.get("day") : null;
+  const newHref = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `/erp/vouchers/new?date=${day}` : "/erp/vouchers/new";
   const active = (href: string) =>
     href === "/erp" ? pathname === "/erp" : pathname === href || pathname.startsWith(`${href}/`);
   return (
@@ -37,10 +41,10 @@ export function ErpSubnav() {
       </nav>
       <div className="ml-auto flex gap-2">
         <Link
-          href="/erp/vouchers/new"
+          href={newHref}
           className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
-          + 전표 입력
+          + 전표 입력{day ? ` (${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))})` : ""}
         </Link>
         <a
           href="/api/erp/export"
