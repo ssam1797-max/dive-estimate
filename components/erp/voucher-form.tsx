@@ -121,6 +121,31 @@ export function VoucherForm({
   const itemById = React.useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const partner = partners.find((p) => p.id === partnerId) ?? null;
 
+  // 경영박사처럼 Enter 로 칸을 옮겨 다닌다: 품목 → 수량 → 단가 → 비고 → 금액 → 저장
+  // (줄 key 는 서버·브라우저에서 값이 달라질 수 있어 DOM 속성 대신 ref 로 칸을 찾는다)
+  const saveButtonRef = React.useRef<HTMLButtonElement>(null);
+  const fieldRefs = React.useRef(new Map<string, HTMLInputElement>());
+  const navRef = (name: string) => (el: HTMLInputElement | null) => {
+    if (el) fieldRefs.current.set(name, el);
+    else fieldRefs.current.delete(name);
+  };
+  const focusField = (key: number, field: "qty" | "price" | "desc" | "amount" | "save") => {
+    // 품목 선택·줄 추가로 화면이 다시 그려진 뒤에 옮긴다
+    setTimeout(() => {
+      if (field === "save") return saveButtonRef.current?.focus();
+      const el = fieldRefs.current.get(`${field}-${key}`);
+      if (!el) return;
+      el.focus();
+      el.select();
+    }, 30);
+  };
+  const enterTo = (key: number, field: "qty" | "price" | "desc" | "amount" | "save") =>
+    (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+      e.preventDefault();
+      focusField(key, field);
+    };
+
   const partnerOptions = React.useMemo(
     () =>
       [...partners]
@@ -169,7 +194,10 @@ export function VoucherForm({
 
   const pickItem = (key: number, idStr: string) => {
     const item = itemById.get(Number(idStr));
-    if (item) applyItem(key, item);
+    if (item) {
+      applyItem(key, item);
+      focusField(key, "qty");
+    }
   };
 
   const applyItem = (key: number, item: ItemWithStock) => {
@@ -518,6 +546,8 @@ export function VoucherForm({
                         className="mt-1 h-8 text-xs"
                         placeholder={item ? "비고(선택)" : "품목 없이 적요만 입력해도 돼요"}
                         value={l.description}
+                        ref={navRef(`desc-${l.key}`)}
+                        onKeyDown={enterTo(l.key, "amount")}
                         onChange={(e) => updateLine(l.key, { description: e.target.value })}
                       />
                       {item && (
@@ -555,12 +585,20 @@ export function VoucherForm({
                       })()}
                     </td>
                     <td className="px-2 py-2">
-                      <NumInput value={l.qty} onChange={(v) => updateLine(l.key, { qty: v })} className="w-20" />
+                      <NumInput
+                        value={l.qty}
+                        onChange={(v) => updateLine(l.key, { qty: v })}
+                        inputRef={navRef(`qty-${l.key}`)}
+                        onKeyDown={enterTo(l.key, "price")}
+                        className="w-20"
+                      />
                     </td>
                     <td className="px-2 py-2">
                       <NumInput
                         value={l.unit_price}
                         onChange={(v) => updateLine(l.key, { unit_price: v, priceManual: true })}
+                        inputRef={navRef(`price-${l.key}`)}
+                        onKeyDown={enterTo(l.key, "desc")}
                         onCommit={(prev, next) => {
                           const cost = item?.purchase_price ?? 0;
                           if (kind !== "purchase" && item && cost > 0 && next < cost && next !== prev) {
@@ -571,7 +609,13 @@ export function VoucherForm({
                       />
                     </td>
                     <td className="px-2 py-2">
-                      <NumInput value={l.amount} onChange={(v) => updateLine(l.key, { amount: v })} className="w-32" />
+                      <NumInput
+                        value={l.amount}
+                        onChange={(v) => updateLine(l.key, { amount: v })}
+                        inputRef={navRef(`amount-${l.key}`)}
+                        onKeyDown={enterTo(l.key, "save")}
+                        className="w-32"
+                      />
                     </td>
                     <td className="px-2 py-2">
                       <NumInput
@@ -681,7 +725,7 @@ export function VoucherForm({
           </dl>
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}
-        <Button className="ml-auto h-10 px-6" disabled={saving} onClick={save}>
+        <Button ref={saveButtonRef} className="ml-auto h-10 px-6" disabled={saving} onClick={save}>
           {saving ? "저장 중…" : initial ? "수정 저장" : "저장"}
         </Button>
       </div>
@@ -746,6 +790,7 @@ export function VoucherForm({
                 };
                 setExtraItems((prev) => [...prev, created]);
                 applyItem(newItem.lineKey, created);
+                focusField(newItem.lineKey, "qty");
                 setNewItem(null);
               }}
             />
@@ -808,12 +853,17 @@ function NumInput({
   value,
   onChange,
   onCommit,
+  onKeyDown,
+  inputRef,
   className,
 }: {
   value: number;
   onChange: (v: number) => void;
   /** 입력을 마쳤을 때(포커스가 빠질 때) 고치기 전 값과 새 값 */
   onCommit?: (prev: number, next: number) => void;
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
+  /** Enter 로 칸을 옮길 때 이 칸을 찾기 위한 ref */
+  inputRef?: React.Ref<HTMLInputElement>;
   className?: string;
 }) {
   const [text, setText] = React.useState(formatQty(value));
@@ -828,6 +878,8 @@ function NumInput({
       inputMode="decimal"
       className={cn("text-right tabular-nums text-base sm:text-sm", className)}
       value={text}
+      ref={inputRef}
+      onKeyDown={onKeyDown}
       onFocus={() => {
         startRef.current = value;
         setFocused(true);
