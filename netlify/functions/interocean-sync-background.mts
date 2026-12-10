@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 /**
  * 인터오션몰 동기화 실제 작업(백그라운드 함수, 최대 15분).
  * 걸, 스트림트레일, 트라이온, 오션리프를 브랜드별로 차례로 수집한다.
- * interocean-sync-trigger.mts 가 3시간마다 HTTP로 호출한다.
+ * interocean-sync-trigger.mts 가 매일 새벽 4시(KST)에 HTTP로 호출한다.
  *
  * pongdang-sync-background.mts 와 같은 이유로 크롤러/DB 코드를 직접
  * import하지 않고, 같은 사이트의 API 라우트(/api/equipment/import/interocean)
