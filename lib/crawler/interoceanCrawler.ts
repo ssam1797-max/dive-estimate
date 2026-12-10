@@ -1,7 +1,7 @@
 import "server-only";
 import axios from "axios";
 import * as cheerio from "cheerio";
-import { comboKey, type OptionSoldOut } from "@/lib/equipment/optionStock";
+import { comboKey, stockKey, type OptionSoldOut } from "@/lib/equipment/optionStock";
 
 /**
  * 인터오션몰(걸/GULL 수입사 ㈜인터오션의 공식몰) 크롤러.
@@ -58,6 +58,8 @@ export interface InteroceanListItem {
 export interface InteroceanOption {
   label: string;
   stock: number;
+  /** "재고수량 9개 이상"처럼 하한만 나온 경우 true. */
+  atLeast: boolean;
 }
 
 export interface InteroceanItem {
@@ -217,6 +219,10 @@ export function splitOptionLabel(label: string): { color: string | null; size: s
   return { color: text, size: null };
 }
 
+function isAtLeast(text: string): boolean {
+  return /재고수량\s*[0-9,]+\s*개\s*이상/.test(text);
+}
+
 function parseStock(text: string): number {
   const match = text.match(/재고수량\s*([0-9,]+)\s*개/);
   if (!match) return 0;
@@ -228,6 +234,7 @@ interface DetailPage {
   options: InteroceanOption[];
   /** 옵션이 없는 상품의 재고(상품 자체). 못 찾으면 null. */
   ownStock: number | null;
+  ownStockAtLeast: boolean;
 }
 
 function parseDetailPage(html: string, itemId: string): DetailPage {
@@ -236,6 +243,7 @@ function parseDetailPage(html: string, itemId: string): DetailPage {
 
   const options: InteroceanOption[] = [];
   let ownStock: number | null = null;
+  let ownStockAtLeast = false;
 
   $("select#top_it_child_1 option").each((_, el) => {
     const $opt = $(el);
@@ -244,22 +252,63 @@ function parseDetailPage(html: string, itemId: string): DetailPage {
     if (!value && !/재고수량/.test(text)) return; // "옵션을 선택해 주세요" 안내 문구
     const [labelPart] = text.split(/,\s*재고수량/);
     const stock = value === "0" ? 0 : parseStock(text);
+    const atLeast = stock > 0 && isAtLeast(text);
     // 첫 항목은 상품 자기 자신(it_id 가 같음)이다.
     if (value === itemId) {
       ownStock = stock;
+      ownStockAtLeast = atLeast;
       return;
     }
-    options.push({ label: labelPart.trim(), stock });
+    options.push({ label: labelPart.trim(), stock, atLeast });
   });
 
   if (ownStock === null) {
     $(".shop-description-box tr").each((_, tr) => {
       const rowText = $(tr).text().replace(/\s+/g, " ").trim();
-      if (rowText.startsWith("재고수량")) ownStock = parseStock(rowText);
+      if (rowText.startsWith("재고수량")) {
+        ownStock = parseStock(rowText);
+        ownStockAtLeast = ownStock > 0 && isAtLeast(rowText);
+      }
     });
   }
 
-  return { titlePath, options, ownStock };
+  return { titlePath, options, ownStock, ownStockAtLeast };
+}
+
+/** 키별 재고를 더한다. 하나라도 "N개 이상"이면 합계도 "이상"이다. */
+function addStock(
+  stock: Record<string, number>,
+  atLeast: Set<string>,
+  key: string,
+  option: { stock: number; atLeast: boolean }
+): void {
+  stock[key] = (stock[key] ?? 0) + option.stock;
+  if (option.atLeast) atLeast.add(key);
+}
+
+/**
+ * 옵션별 재고 수량을 색상+사이즈, 색상만, 사이즈만, 상품 전체 키로 모은다
+ * (optionStock.stockKey). 옵션이 없는 상품은 전체 키 하나만 남는다.
+ */
+export function buildStockCounts(
+  options: InteroceanOption[],
+  ownStock: number | null,
+  ownStockAtLeast: boolean
+): { stock: Record<string, number>; stockAtLeast: string[] } {
+  const stock: Record<string, number> = {};
+  const atLeast = new Set<string>();
+  if (options.length === 0) {
+    if (ownStock !== null) addStock(stock, atLeast, stockKey("", ""), { stock: ownStock, atLeast: ownStockAtLeast });
+    return { stock, stockAtLeast: [...atLeast] };
+  }
+  for (const option of options) {
+    const { color, size } = splitOptionLabel(option.label);
+    if (color && size) addStock(stock, atLeast, stockKey(color, size), option);
+    if (color) addStock(stock, atLeast, stockKey(color, ""), option);
+    if (size) addStock(stock, atLeast, stockKey("", size), option);
+    addStock(stock, atLeast, stockKey("", ""), option);
+  }
+  return { stock, stockAtLeast: [...atLeast] };
 }
 
 function buildOptions(options: InteroceanOption[]): {
@@ -315,6 +364,7 @@ async function crawlItem(listItem: InteroceanListItem): Promise<InteroceanItem |
 
   const noStock =
     detail.options.length > 0 ? allSoldOut : detail.ownStock !== null && detail.ownStock <= 0;
+  const { stock, stockAtLeast } = buildStockCounts(detail.options, detail.ownStock, detail.ownStockAtLeast);
 
   return {
     itemId: listItem.itemId,
@@ -324,7 +374,7 @@ async function crawlItem(listItem: InteroceanListItem): Promise<InteroceanItem |
     price_retail: listItem.priceRetail ?? 0,
     colors,
     sizes,
-    option_sold_out: soldOut,
+    option_sold_out: { ...soldOut, stock, stockAtLeast },
     is_sold_out: listItem.soldOutMark || noStock,
     image_url: listItem.imageUrl,
   };

@@ -17,7 +17,8 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { SoldOutOptionHint } from "@/components/estimates/sold-out-option-hint";
 import { stockSourceLabel } from "@/lib/equipment/externalSourceBrands";
-import { isColorSoldOut, isSizeSoldOut, withSoldOutMark } from "@/lib/equipment/optionStock";
+import { StockCountHint } from "@/components/estimates/stock-count-hint";
+import { getStockCount, isColorSoldOut, isSizeSoldOut, withStockMark } from "@/lib/equipment/optionStock";
 import type { EquipmentCatalogItem, EstimateItemDraft } from "@/lib/estimates/types";
 import {
   calculateEffectiveUnitPrice,
@@ -363,7 +364,7 @@ export function EquipmentPicker({
               </option>
               {colorOptions.map((option) => (
                 <option key={option} value={option}>
-                  {withSoldOutMark(option, isColorSoldOut(selectedEquipment?.option_sold_out, option))}
+                  {withStockMark(option, isColorSoldOut(selectedEquipment?.option_sold_out, option), getStockCount(selectedEquipment?.option_sold_out, option, ""))}
                 </option>
               ))}
             </Select>
@@ -386,7 +387,11 @@ export function EquipmentPicker({
               </option>
               {sizeOptions.map((option) => (
                 <option key={option} value={option}>
-                  {withSoldOutMark(option, isSizeSoldOut(selectedEquipment?.option_sold_out, option, color || undefined))}
+                  {withStockMark(
+                    option,
+                    isSizeSoldOut(selectedEquipment?.option_sold_out, option, color || undefined),
+                    getStockCount(selectedEquipment?.option_sold_out, color, option)
+                  )}
                 </option>
               ))}
             </Select>
@@ -425,6 +430,8 @@ export function EquipmentPicker({
           color={color}
           size={size}
         />
+
+        <StockCountHint soldOut={selectedEquipment?.option_sold_out} color={color} size={size} />
 
         <Button
           type="button"
