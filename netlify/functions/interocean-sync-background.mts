@@ -179,7 +179,7 @@ async function syncSource(
     throw new Error("인터오션몰에서 상품을 하나도 가져오지 못했습니다. 사이트 구조가 바뀌었을 수 있습니다.");
   }
 
-  let soldOutCount = 0;
+  let soldOutCount: number;
   try {
     const result = await postJsonWithRetry<{ ok: true; soldOutCount: number }>(
       `${base}&finalize=1`,
@@ -188,7 +188,9 @@ async function syncSource(
     );
     soldOutCount = result.soldOutCount;
   } catch (error) {
-    console.error(`[interocean-sync-background] ${sourceKey} 품절 반영 실패:`, error);
+    // 상품 저장은 끝났지만 "사이트에서 내려간 상품 품절 처리"를 못 했으니 실패로 알린다.
+    const message = error instanceof Error ? error.message : "요청 실패";
+    throw new Error(`상품 ${totals.totalParsed}건은 저장했지만 품절 반영에 실패했습니다: ${message}`);
   }
 
   if (warnings.length > 0) {
