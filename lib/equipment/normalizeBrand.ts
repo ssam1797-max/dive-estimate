@@ -58,6 +58,9 @@ const BRAND_ALIASES: Record<string, string> = {
   "light monkey": "라이트 몽키",
   "kirby morgan": "커비모건",
   padi: "패디",
+  "dive one": "다이브원",
+  diveone: "다이브원",
+  "dive1": "다이브원",
 };
 
 /** 앞뒤 공백 제거 + 연속 공백을 하나로 압축 (전각/반각 공백 혼용 대비 \s 사용). */

@@ -12,6 +12,7 @@ import type {
   SyncRunRecord,
 } from "@/lib/equipment/types";
 import { normalizeBrand } from "@/lib/equipment/normalizeBrand";
+import { isNoExtraDiscountBrand } from "@/lib/equipment/noExtraDiscountBrands";
 import { fetchAllPages } from "@/lib/db/paginate";
 
 export interface UpsertBulkResult {
@@ -43,8 +44,11 @@ function sanitizePriceRetail(value: number | string): number {
 const PRICE_CENTER_EXTRA_DISCOUNT_RATE = 0.02;
 
 /** 소비자가·샵가로부터 공급가를 자동 계산한다(원 단위 절사).
- *  공급가 = 샵가 - 소비자가 × 2%p (= 소비자가 × (할인율 + 2%p)). */
-function computePriceCenter(priceRetail: number, priceInstructor: number): number {
+ *  공급가 = 샵가 - 소비자가 × 2%p (= 소비자가 × (할인율 + 2%p)).
+ *  단, "추가 할인 없음" 브랜드(lib/equipment/noExtraDiscountBrands.ts, 예:
+ *  퐁당 수입 브랜드 다이브원)는 2%p를 얹지 않고 샵가를 그대로 공급가로 쓴다. */
+function computePriceCenter(brand: string, priceRetail: number, priceInstructor: number): number {
+  if (isNoExtraDiscountBrand(brand)) return Math.floor(priceInstructor);
   return Math.floor(priceInstructor - priceRetail * PRICE_CENTER_EXTRA_DISCOUNT_RATE);
 }
 
@@ -953,7 +957,7 @@ export async function upsertEquipmentMultiBrand(
           existing.price_center_overridden
             ? existing.price_center
             : item.price_instructor != null
-              ? computePriceCenter(item.price_retail, item.price_instructor)
+              ? computePriceCenter(item.brand, item.price_retail, item.price_instructor)
               : existing.price_center ?? null;
         mockStore.equipment[idx] = {
           ...existing,
@@ -978,7 +982,7 @@ export async function upsertEquipmentMultiBrand(
           name: item.name,
           price_retail: item.price_retail,
           price_instructor: item.price_instructor ?? null,
-          price_center: item.price_instructor != null ? computePriceCenter(item.price_retail, item.price_instructor) : null,
+          price_center: item.price_instructor != null ? computePriceCenter(item.brand, item.price_retail, item.price_instructor) : null,
           price_center_overridden: false,
           price_cost: null,
           colors: item.colors,
@@ -1080,7 +1084,7 @@ export async function upsertEquipmentMultiBrand(
     const priceCenter = existing?.price_center_overridden
       ? existing.price_center
       : item.price_instructor != null
-        ? computePriceCenter(item.price_retail, item.price_instructor)
+        ? computePriceCenter(item.brand, item.price_retail, item.price_instructor)
         : (existing?.price_center ?? null);
 
     return {
