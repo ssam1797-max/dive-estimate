@@ -10,7 +10,7 @@ import {
 } from "@/lib/equipment/pongdangCategories";
 import type { EquipmentImportChunkSummary } from "@/lib/equipment/types";
 import { requireAdminOrCronSecret } from "@/lib/auth/admin-session";
-import { isInteroceanBrand } from "@/lib/equipment/externalSourceBrands";
+import { isExternalSourceBrand } from "@/lib/equipment/externalSourceBrands";
 
 // 카테고리 하나를 여러 페이지로 나눠 크롤링하고 한 번에 upsert 하므로 기본
 // 제한보다 넉넉한 처리 시간이 필요합니다. 다만 호출 1번은 PAGES_PER_CHUNK
@@ -63,9 +63,9 @@ export async function POST(request: Request) {
     // 해서, 옵션 보완은 별도 작업으로 분리했다(/api/equipment/option-backfill).
     const fallbackWarnings = fillNoOptionFallback(chunk.items);
 
-    // 걸(GULL)처럼 인터오션몰에서 따로 수집하는 브랜드는 퐁당 값을 저장하지
+    // 걸·스쿠버프로처럼 수입사 사이트에서 따로 수집하는 브랜드는 퐁당 값을 저장하지
     // 않는다(lib/equipment/externalSourceBrands.ts).
-    const items = chunk.items.filter((item) => !isInteroceanBrand(item.brand));
+    const items = chunk.items.filter((item) => !isExternalSourceBrand(item.brand));
 
     // 조각 하나에 브랜드가 몇 개 섞여 있든 DB 왕복 2번(보호 품목 조회 1번 +
     // upsert 1번)으로 끝낸다 — 브랜드별로 루프 돌리던 예전 방식이 504
