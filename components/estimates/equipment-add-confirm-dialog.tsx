@@ -159,7 +159,12 @@ export function EquipmentAddConfirmDialog({
               )}
             </div>
 
-            <SoldOutOptionHint soldOut={item.option_sold_out} color={color} size={size} />
+            <SoldOutOptionHint
+              soldOut={item.option_sold_out}
+              brand={item.brand}
+              color={color}
+              size={size}
+            />
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="confirm-quantity">수량</Label>
