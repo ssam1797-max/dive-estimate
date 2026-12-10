@@ -44,6 +44,9 @@ export interface MockEquipment {
   /** 인터오션몰 상품 번호(/shop/item.php?it_id=). 걸(GULL)처럼 인터오션몰에서
    *  수집하는 브랜드만 채워진다(lib/crawler/interoceanCrawler.ts). */
   interocean_item_id?: string | null;
+  /** scubapro.co.kr 상품 번호(/product/read.jsp?no=). 스쿠버프로만 채워진다
+   *  (lib/crawler/scubaproCrawler.ts). */
+  scubapro_product_no?: string | null;
   /** 퐁당닷컴 샵 계정 로그인으로 수집한 실제 샵가(INSTRUCTOR 등급). */
   price_instructor?: number | null;
   /** 공급가(CENTER 등급). price_center_overridden=false면 자동 계산값. */

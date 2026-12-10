@@ -13,7 +13,7 @@ import type {
 } from "@/lib/equipment/types";
 import { normalizeBrand } from "@/lib/equipment/normalizeBrand";
 import { isNoExtraDiscountBrand } from "@/lib/equipment/noExtraDiscountBrands";
-import { isInteroceanBrand } from "@/lib/equipment/externalSourceBrands";
+import { isExternalSourceBrand } from "@/lib/equipment/externalSourceBrands";
 import { fetchAllPages } from "@/lib/db/paginate";
 
 export interface UpsertBulkResult {
@@ -1228,9 +1228,9 @@ export async function reconcileSoldOutStatus(
   seenKeys: { brand: string; name: string }[]
 ): Promise<ReconcileSoldOutResult> {
   const seen = new Set(seenKeys.map((k) => `${normalizeBrand(k.brand)}\u0000${k.name}`));
-  // 인터오션몰에서 따로 수집하는 브랜드(걸)는 퐁당 기준 품절 처리에서 뺀다.
+  // 수입사 사이트에서 따로 수집하는 브랜드(걸, 스쿠버프로)는 퐁당 기준 품절 처리에서 뺀다.
   // 퐁당에서 안 보이는 게 정상이라 여기서 품절로 바꾸면 안 된다.
-  const isPongdangManaged = (brand: string) => !isInteroceanBrand(brand);
+  const isPongdangManaged = (brand: string) => !isExternalSourceBrand(brand);
 
   if (isMockMode()) {
     let soldOutCount = 0;

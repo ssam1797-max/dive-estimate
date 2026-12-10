@@ -311,7 +311,15 @@ export function buildStockCounts(
   return { stock, stockAtLeast: [...atLeast] };
 }
 
-function buildOptions(options: InteroceanOption[]): {
+/**
+ * 옵션 목록(라벨 + 재고)에서 색상/사이즈 목록과 옵션별 품절을 만든다.
+ * 스쿠버프로(scubapro.co.kr)도 같은 규칙을 쓰고, 라벨을 나누는 방식만
+ * split 으로 바꿔 넘긴다(lib/crawler/scubaproCrawler.ts).
+ */
+export function buildOptions(
+  options: { label: string; stock: number }[],
+  split: (label: string) => { color: string | null; size: string | null } = splitOptionLabel
+): {
   colors: string[];
   sizes: string[];
   soldOut: OptionSoldOut;
@@ -324,7 +332,7 @@ function buildOptions(options: InteroceanOption[]): {
   const sizeStock = new Map<string, number>();
 
   for (const option of options) {
-    const { color, size } = splitOptionLabel(option.label);
+    const { color, size } = split(option.label);
     if (color && !colors.includes(color)) colors.push(color);
     if (size && !sizes.includes(size)) sizes.push(size);
     if (color) colorStock.set(color, (colorStock.get(color) ?? 0) + option.stock);
