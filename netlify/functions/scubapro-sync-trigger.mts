@@ -1,13 +1,14 @@
 /**
- * scubapro.co.kr(스쿠버프로 수입사 사이트) 자동 동기화의 진입점. 3시간마다
- * (매시 45분 UTC) 실행한다 — 인터오션몰(매시 30분)과 겹치지 않게 15분 늦췄다.
+ * scubapro.co.kr(스쿠버프로 수입사 사이트) 자동 동기화의 진입점. 하루 한 번
+ * 새벽 4시(KST, 19:00 UTC)에 실행한다(2026-12-10 사용자 결정 — 3시간마다에서
+ * 변경). 인터오션몰과 같은 시각이지만 사이트가 달라 서로 부담을 주지 않는다.
  *
  * 예약 함수는 30초 안에 끝나야 해서, 실제 수집은 백그라운드 함수
  * (scubapro-sync-background.mts, 최대 15분)를 호출만 하고 바로 끝난다
  * (interocean-sync-trigger.mts 와 같은 구성).
  */
 export const config = {
-  schedule: "45 */3 * * *",
+  schedule: "0 19 * * *",
 };
 
 const handler = async () => {

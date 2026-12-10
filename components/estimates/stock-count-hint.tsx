@@ -22,7 +22,7 @@ export function StockCountHint({ soldOut, color, size }: StockCountHintProps) {
   const target = picked ? `"${picked}"` : "전체 옵션 합계";
   return (
     <p className="rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
-      수입사 {text} · {target} 기준 (3시간마다 갱신)
+      수입사 {text} · {target} 기준 (매일 새벽 4시 갱신)
     </p>
   );
 }

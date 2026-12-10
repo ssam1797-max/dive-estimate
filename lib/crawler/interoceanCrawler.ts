@@ -2,9 +2,12 @@ import "server-only";
 import axios from "axios";
 import * as cheerio from "cheerio";
 import { comboKey, stockKey, type OptionSoldOut } from "@/lib/equipment/optionStock";
+import { INTEROCEAN_SOURCES, type InteroceanSource } from "@/lib/equipment/interoceanSources";
 
 /**
- * 인터오션몰(걸/GULL 수입사 ㈜인터오션의 공식몰) 크롤러.
+ * 인터오션몰(걸/GULL 등 수입사 ㈜인터오션의 공식몰) 크롤러.
+ * 수집 브랜드(걸, 스트림트레일, 트라이온, 오션리프)와 브랜드 코드는
+ * lib/equipment/interoceanSources.ts 에 있다.
  *
  * 걸은 퐁당닷컴에 재고가 없다고 나오는 경우가 많아, 수입사 몰에서 직접
  * 가져온다(lib/equipment/externalSourceBrands.ts). 로그인 없이 공개된
@@ -12,7 +15,7 @@ import { comboKey, stockKey, type OptionSoldOut } from "@/lib/equipment/optionSt
  * 샵가/공급가는 "브랜드 할인율 설정"의 걸 할인율로 계산한다.
  *
  * 실측한 마크업(2026-12-10, Gnuboard5 영카트 기반):
- *  - 브랜드 목록: /shop/brand.php?br_cd=1660882758&page=N, 페이지당 20개.
+ *  - 브랜드 목록: /shop/brand.php?br_cd=<브랜드 코드>&page=N, 페이지당 20개.
  *    상품 1개 = `ul.product-list-10 > li.item-list-wrap`
  *      · 이름: `.product-name a` (href 에 it_id), "[품절]" 이 이름 앞에 붙으면 품절
  *      · 가격: `.product-price .title-price` — 할인 중이면 2개이고 취소선
@@ -24,12 +27,11 @@ import { comboKey, stockKey, type OptionSoldOut } from "@/lib/equipment/optionSt
  *    텍스트는 "블랙 L,  재고수량 1개" / "MIR 코랄, 재고수량 9개 이상", 재고가
  *    0이면 value 가 "0"이다. 첫 항목은 상품 자기 자신(옵션 아님)이다.
  *    옵션 상품 가격은 부모 상품과 같다(실측 확인).
+ *    상품 정보 표의 `<th>브랜드</th><td>STREAM TRAIL</td>` 가 실제 브랜드다.
  *  - robots.txt 는 없다(404).
  */
 
 const BASE_URL = "https://interocean-mall.com";
-/** 브랜드 목록의 걸(GULL) 코드. */
-const GULL_BRAND_CODE = "1660882758";
 const USER_AGENT =
   "Mozilla/5.0 (compatible; DiveEstimateCatalogSync/1.0; +internal equipment price sync)";
 const REQUEST_TIMEOUT_MS = 20000;
@@ -42,7 +44,7 @@ export const INTEROCEAN_PAGE_SIZE = 20;
 /** 페이지네이션 안전장치. 실측 9페이지(170개). */
 const MAX_PAGES = 30;
 
-export const INTEROCEAN_BRAND = "걸";
+const GULL_SOURCE = INTEROCEAN_SOURCES[0];
 
 export interface InteroceanListItem {
   itemId: string;
@@ -111,21 +113,24 @@ function toAbsoluteUrl(src: string | undefined): string | null {
   return `${BASE_URL}${trimmed.startsWith("/") ? "" : "/"}${trimmed}`;
 }
 
-/** 걸 브랜드 목록에 다른 브랜드 상품(아쿠아 바이오닉, REVO 등)도 섞여 있어 이름으로 거른다. */
-function isGullName(rawName: string): boolean {
-  const name = rawName.replace(/\[품절\]/g, "").trim();
-  return /^(GULL|걸)(\s|$)/i.test(name) || /^ST-GULL/i.test(name);
+/** 목록 이름에서 "[품절]" 표시를 뗀다. */
+function stripSoldOutMark(rawName: string): string {
+  return rawName.replace(/\[품절\]/g, "").replace(/\s+/g, " ").trim();
 }
 
-/** "[품절] GULL 만티스 LVR +AR" → "만티스 LVR +AR". */
-export function cleanInteroceanName(rawName: string): string {
-  return rawName
-    .replace(/\[품절\]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    // "GULL 걸 루보스용 프레임"처럼 브랜드가 두 번 붙은 이름도 있다.
-    .replace(/^((GULL|걸)\s+)+/i, "")
-    .trim();
+/**
+ * 브랜드 목록에 다른 브랜드 상품(걸 목록의 아쿠아 바이오닉, REVO 등)도 섞여
+ * 있어, 설정에 이름 패턴이 있으면 이름으로 먼저 거른다.
+ */
+function matchesListName(source: InteroceanSource, rawName: string): boolean {
+  return source.listNamePattern ? source.listNamePattern.test(stripSoldOutMark(rawName)) : true;
+}
+
+/** "[품절] GULL 만티스 LVR +AR" → "만티스 LVR +AR", "ST 쉘" → "쉘". */
+export function cleanInteroceanName(rawName: string, source: InteroceanSource = GULL_SOURCE): string {
+  // "GULL 걸 루보스용 프레임"처럼 브랜드가 두 번 붙은 이름도 있다.
+  const cleaned = stripSoldOutMark(rawName).replace(source.namePrefixPattern, "").trim();
+  return cleaned || stripSoldOutMark(rawName);
 }
 
 function parseListPage(html: string): InteroceanListItem[] {
@@ -158,14 +163,17 @@ function parseListPage(html: string): InteroceanListItem[] {
   return items;
 }
 
-/** 목록 페이지 하나를 받아 걸 상품만 돌려준다. 페이지에 상품이 하나도 없으면 null. */
-async function fetchListPage(page: number): Promise<InteroceanListItem[] | null> {
+/** 목록 페이지 하나를 받아 이 브랜드 상품만 돌려준다. 페이지에 상품이 하나도 없으면 null. */
+async function fetchListPage(
+  source: InteroceanSource,
+  page: number
+): Promise<InteroceanListItem[] | null> {
   const html = await fetchHtml(
-    `/shop/brand.php?br_cd=${GULL_BRAND_CODE}&sort=&sortodr=&page=${page}`
+    `/shop/brand.php?br_cd=${source.brandCode}&sort=&sortodr=&page=${page}`
   );
   const all = parseListPage(html);
   if (all.length === 0) return null;
-  return all.filter((item) => isGullName(item.rawName));
+  return all.filter((item) => matchesListName(source, item.rawName));
 }
 
 // ── 카테고리 ─────────────────────────────────────────────────────────────────
@@ -183,10 +191,10 @@ const CATEGORY_RULES: [RegExp, string][] = [
   [/슈트|웻|네오|자켓|재킷|팬츠|터퍼|베스트|하의|상의|슬리브|래시|지퍼|트렌카|토렌카/, "슈트"],
   [/윙|BC/i, "BCD"],
   [/웨이트/, "웨이트 시스템"],
-  [/가방|백|파우치|럭색|캐리/, "가방"],
+  [/가방|백|파우치|럭색|캐리|더플|트롤리/, "가방"],
 ];
 
-function mapCategory(titlePath: string, name: string): string {
+function mapCategory(titlePath: string, name: string, fallback = "기타"): string {
   // 상품명이 더 구체적이라(예: "만티스 LV용 프레임"이 마스크 카테고리에 있음)
   // 상품명을 먼저 보고, 못 찾으면 사이트 카테고리 경로를 본다.
   for (const source of [name, titlePath]) {
@@ -194,7 +202,7 @@ function mapCategory(titlePath: string, name: string): string {
       if (pattern.test(source)) return category;
     }
   }
-  return "기타";
+  return fallback;
 }
 
 // ── 옵션 ─────────────────────────────────────────────────────────────────────
@@ -231,6 +239,8 @@ function parseStock(text: string): number {
 
 interface DetailPage {
   titlePath: string;
+  /** 상품 정보 표의 "브랜드" 칸(예: "STREAM TRAIL"). 없으면 빈 문자열. */
+  detailBrand: string;
   options: InteroceanOption[];
   /** 옵션이 없는 상품의 재고(상품 자체). 못 찾으면 null. */
   ownStock: number | null;
@@ -240,6 +250,13 @@ interface DetailPage {
 function parseDetailPage(html: string, itemId: string): DetailPage {
   const $ = cheerio.load(html);
   const titlePath = $("title").first().text().replace(/\|\s*인터오션몰.*$/, "").trim();
+  let detailBrand = "";
+  $("th").each((_, th) => {
+    if (detailBrand) return;
+    if ($(th).text().replace(/\s+/g, "") === "브랜드") {
+      detailBrand = $(th).next("td").text().replace(/\s+/g, " ").trim();
+    }
+  });
 
   const options: InteroceanOption[] = [];
   let ownStock: number | null = null;
@@ -272,7 +289,7 @@ function parseDetailPage(html: string, itemId: string): DetailPage {
     });
   }
 
-  return { titlePath, options, ownStock, ownStockAtLeast };
+  return { titlePath, detailBrand, options, ownStock, ownStockAtLeast };
 }
 
 /** 키별 재고를 더한다. 하나라도 "N개 이상"이면 합계도 "이상"이다. */
@@ -366,12 +383,21 @@ export function buildOptions(
 /** 리퍼브/아웃렛 상품은 정상 신품 가격이 아니라 견적에 쓰지 않는다. */
 const EXCLUDED_CATEGORY_PATH = /^(리퍼브|아웃렛|outlet)/i;
 
-/** 상세까지 수집한다. 리퍼브/아웃렛 상품이면 null. */
-async function crawlItem(listItem: InteroceanListItem): Promise<InteroceanItem | null> {
+/** 상세까지 수집한다. 리퍼브/아웃렛 상품이거나 다른 브랜드 상품이면 null. */
+async function crawlItem(
+  source: InteroceanSource,
+  listItem: InteroceanListItem
+): Promise<InteroceanItem | null> {
   const html = await fetchHtml(`/shop/item.php?it_id=${listItem.itemId}`);
   const detail = parseDetailPage(html, listItem.itemId);
   if (EXCLUDED_CATEGORY_PATH.test(detail.titlePath)) return null;
-  const name = cleanInteroceanName(listItem.rawName);
+  if (source.detailBrandPattern) {
+    // 브랜드 칸을 못 찾으면 사이트 구조가 바뀐 것일 수 있어 실패로 남긴다
+    // (조용히 빼면 경고 없이 상품이 사라진다).
+    if (!detail.detailBrand) throw new Error("상세 페이지에서 브랜드 칸을 찾지 못했습니다.");
+    if (!source.detailBrandPattern.test(detail.detailBrand)) return null;
+  }
+  const name = cleanInteroceanName(listItem.rawName, source);
   const { colors, sizes, soldOut, allSoldOut } = buildOptions(detail.options);
 
   const noStock =
@@ -380,9 +406,9 @@ async function crawlItem(listItem: InteroceanListItem): Promise<InteroceanItem |
 
   return {
     itemId: listItem.itemId,
-    brand: INTEROCEAN_BRAND,
+    brand: source.brand,
     name,
-    category: mapCategory(detail.titlePath, name),
+    category: mapCategory(detail.titlePath, name, source.defaultCategory),
     price_retail: listItem.priceRetail ?? 0,
     colors,
     sizes,
@@ -393,11 +419,12 @@ async function crawlItem(listItem: InteroceanListItem): Promise<InteroceanItem |
 }
 
 /**
- * 목록 page 의 offset 번째 걸 상품부터 limit 개를 상세까지 수집한다.
+ * source 브랜드 목록 page 의 offset 번째 상품부터 limit 개를 상세까지 수집한다.
  * 상세 페이지가 개당 약 3초라, 서버 함수 시간 제한(약 30초) 안에 끝나도록
  * 한 번에 조금씩 나눠 부른다(app/api/equipment/import/interocean).
  */
 export async function crawlInteroceanChunk(
+  source: InteroceanSource,
   page: number,
   offset: number,
   limit: number
@@ -406,7 +433,7 @@ export async function crawlInteroceanChunk(
   const failedItemIds: string[] = [];
   if (page > MAX_PAGES) return { items: [], warnings, failedItemIds, next: null };
 
-  const listItems = await fetchListPage(page);
+  const listItems = await fetchListPage(source, page);
   if (listItems === null) return { items: [], warnings, failedItemIds, next: null };
 
   const slice = listItems.slice(offset, offset + limit);
@@ -415,7 +442,7 @@ export async function crawlInteroceanChunk(
   for (let i = 0; i < slice.length; i += DETAIL_CONCURRENCY) {
     if (i > 0) await sleep(BATCH_DELAY_MS);
     const batch = slice.slice(i, i + DETAIL_CONCURRENCY);
-    const results = await Promise.allSettled(batch.map((item) => crawlItem(item)));
+    const results = await Promise.allSettled(batch.map((item) => crawlItem(source, item)));
     results.forEach((result, idx) => {
       const listItem = batch[idx];
       if (result.status === "fulfilled") {

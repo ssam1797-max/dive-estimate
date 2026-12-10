@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 /**
  * scubapro.co.kr 스쿠버프로 동기화 실제 작업(백그라운드 함수, 최대 15분).
- * scubapro-sync-trigger.mts 가 3시간마다 HTTP로 호출한다.
+ * scubapro-sync-trigger.mts 가 매일 새벽 4시(KST)에 HTTP로 호출한다.
  *
  * 인터오션몰 동기화와 같은 구성이다 — 크롤러/DB 코드를 직접
  * import하지 않고, 같은 사이트의 API 라우트(/api/equipment/import/scubapro)

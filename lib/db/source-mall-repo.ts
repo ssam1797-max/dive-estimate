@@ -311,7 +311,7 @@ export async function markMissingSourceMallItemsSoldOut(
   catalogYear: number,
   seenItemIds: string[]
 ): Promise<number> {
-  const { idColumn } = source;
+  const { brand, idColumn } = source;
   const seen = new Set(seenItemIds);
 
   if (isMockMode()) {
@@ -319,6 +319,7 @@ export async function markMissingSourceMallItemsSoldOut(
     for (const row of mockStore.equipment) {
       if (
         row.catalog_year === catalogYear &&
+        row.brand === brand &&
         row[idColumn] &&
         !seen.has(row[idColumn] as string) &&
         !row.is_sold_out
@@ -337,6 +338,8 @@ export async function markMissingSourceMallItemsSoldOut(
       .from("equipment")
       .select(`id, ${idColumn}`, { count: "exact" })
       .eq("catalog_year", catalogYear)
+      // 한 사이트(인터오션몰)에서 여러 브랜드를 따로 수집하므로 브랜드별로만 본다.
+      .eq("brand", brand)
       .eq("is_sold_out", false)
       .not(idColumn, "is", null)
       .order("id", { ascending: true })
