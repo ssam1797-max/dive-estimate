@@ -19,6 +19,14 @@ export const INTEROCEAN_BRANDS: readonly string[] = ["걸"];
 
 const INTEROCEAN_BRAND_KEYS = new Set(INTEROCEAN_BRANDS.map((b) => normalizeBrand(b).toLowerCase()));
 
+/**
+ * 품절/재고 안내에 붙일 출처 이름. 인터오션몰에서 수집하는 브랜드(걸)는
+ * "수입사", 나머지는 "퐁당" — 화면에 "수입사 품절"/"퐁당 품절"처럼 쓴다.
+ */
+export function stockSourceLabel(brand: string | null | undefined): "수입사" | "퐁당" {
+  return isInteroceanBrand(brand) ? "수입사" : "퐁당";
+}
+
 /** 퐁당 대신 인터오션몰에서 수집하는 브랜드면 true. */
 export function isInteroceanBrand(brand: string | null | undefined): boolean {
   if (!brand) return false;

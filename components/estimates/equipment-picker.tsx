@@ -16,6 +16,7 @@ import { InlineToast, type ToastState } from "@/components/ui/inline-toast";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { SoldOutOptionHint } from "@/components/estimates/sold-out-option-hint";
+import { stockSourceLabel } from "@/lib/equipment/externalSourceBrands";
 import { isColorSoldOut, isSizeSoldOut, withSoldOutMark } from "@/lib/equipment/optionStock";
 import type { EquipmentCatalogItem, EstimateItemDraft } from "@/lib/estimates/types";
 import {
@@ -135,7 +136,7 @@ export function EquipmentPicker({
         // 관리자 모드에서만 퐁당 재고 표기를 붙인다(품명 말머리는 떼서 설명으로 옮김).
         if (!isAdmin) return { value: item.id, label: item.name, description: price };
         const status = getPongdangStockStatus(item);
-        const stockParts = [status.soldOut ? "퐁당 품절" : null, status.note].filter(Boolean);
+        const stockParts = [status.soldOut ? `${stockSourceLabel(item.brand)} 품절` : null, status.note].filter(Boolean);
         return {
           value: item.id,
           label: splitStockNote(item.name).displayName,
@@ -418,7 +419,12 @@ export function EquipmentPicker({
           </div>
         </div>
 
-        <SoldOutOptionHint soldOut={selectedEquipment?.option_sold_out} color={color} size={size} />
+        <SoldOutOptionHint
+          soldOut={selectedEquipment?.option_sold_out}
+          brand={selectedEquipment?.brand}
+          color={color}
+          size={size}
+        />
 
         <Button
           type="button"

@@ -6,9 +6,10 @@ import {
   hasPongdangStockInfo,
 } from "@/lib/equipment/stockNote";
 import { cn } from "@/lib/utils";
+import { stockSourceLabel } from "@/lib/equipment/externalSourceBrands";
 
 interface PongdangStockBadgeProps {
-  item: { name: string; is_sold_out?: boolean | null };
+  item: { name: string; brand?: string | null; is_sold_out?: boolean | null };
   className?: string;
 }
 
@@ -24,17 +25,20 @@ export function PongdangStockBadge({ item, className }: PongdangStockBadgeProps)
   const status = getPongdangStockStatus(item);
   if (!hasPongdangStockInfo(status)) return null;
 
+  // 걸(GULL)은 수입사(인터오션몰) 재고 기준이라 "수입사 품절"로 표시한다.
+  const source = stockSourceLabel(item.brand);
+  const sourceName = source === "수입사" ? "수입사(인터오션몰)" : "퐁당닷컴";
   const title = status.soldOut
     ? status.note
-      ? `퐁당닷컴 목록에서 내려가 품절로 처리된 품목입니다. 품절 당시 표기: ${status.note}`
-      : "퐁당닷컴 목록에서 내려가 품절로 처리된 품목입니다."
-    : `퐁당닷컴 표기: ${status.note}`;
+      ? `${sourceName}에서 품절로 처리된 품목입니다. 품절 당시 표기: ${status.note}`
+      : `${sourceName}에서 품절로 처리된 품목입니다.`
+    : `${sourceName} 표기: ${status.note}`;
 
   return (
     <span className={cn("inline-flex flex-wrap items-center gap-1", className)} title={title}>
       {status.soldOut && (
         <span className="rounded-full bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
-          퐁당 품절
+          {source} 품절
         </span>
       )}
       {status.note && (
