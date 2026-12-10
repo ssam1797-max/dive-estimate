@@ -217,7 +217,8 @@ export async function upsertInteroceanItems(
         sizes: item.sizes,
         ...stockFields,
         option_checked_at: now,
-        image_url: item.image_url,
+        // 이번에 썸네일을 못 찾았으면 기존 이미지를 지우지 않도록 아예 보내지 않는다.
+        ...(item.image_url ? { image_url: item.image_url } : {}),
         interocean_item_id: item.itemId,
         pongdang_goods_id: null,
         price_instructor: null,
