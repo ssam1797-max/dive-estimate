@@ -391,7 +391,12 @@ async function crawlItem(
   const html = await fetchHtml(`/shop/item.php?it_id=${listItem.itemId}`);
   const detail = parseDetailPage(html, listItem.itemId);
   if (EXCLUDED_CATEGORY_PATH.test(detail.titlePath)) return null;
-  if (source.detailBrandPattern && !source.detailBrandPattern.test(detail.detailBrand)) return null;
+  if (source.detailBrandPattern) {
+    // 브랜드 칸을 못 찾으면 사이트 구조가 바뀐 것일 수 있어 실패로 남긴다
+    // (조용히 빼면 경고 없이 상품이 사라진다).
+    if (!detail.detailBrand) throw new Error("상세 페이지에서 브랜드 칸을 찾지 못했습니다.");
+    if (!source.detailBrandPattern.test(detail.detailBrand)) return null;
+  }
   const name = cleanInteroceanName(listItem.rawName, source);
   const { colors, sizes, soldOut, allSoldOut } = buildOptions(detail.options);
 

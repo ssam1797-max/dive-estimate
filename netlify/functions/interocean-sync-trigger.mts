@@ -33,7 +33,11 @@ const handler = async () => {
         `${siteUrl}/.netlify/functions/interocean-sync-background?sources=${sources}`,
         { method: "POST", headers: { "x-cron-secret": cronSecret } }
       );
-      console.log(`[interocean-sync-trigger] ${sources} 백그라운드 동기화 호출 상태: ${response.status}`);
+      if (response.ok) {
+        console.log(`[interocean-sync-trigger] ${sources} 백그라운드 동기화 호출 상태: ${response.status}`);
+      } else {
+        console.error(`[interocean-sync-trigger] ${sources} 백그라운드 동기화 호출 거부: HTTP ${response.status}`);
+      }
     } catch (error) {
       console.error(`[interocean-sync-trigger] ${sources} 백그라운드 함수 호출 실패:`, error);
     }
