@@ -13,6 +13,7 @@ import type {
 } from "@/lib/equipment/types";
 import { normalizeBrand } from "@/lib/equipment/normalizeBrand";
 import { isNoExtraDiscountBrand } from "@/lib/equipment/noExtraDiscountBrands";
+import { isInteroceanBrand } from "@/lib/equipment/externalSourceBrands";
 import { fetchAllPages } from "@/lib/db/paginate";
 
 export interface UpsertBulkResult {
@@ -1227,6 +1228,9 @@ export async function reconcileSoldOutStatus(
   seenKeys: { brand: string; name: string }[]
 ): Promise<ReconcileSoldOutResult> {
   const seen = new Set(seenKeys.map((k) => `${normalizeBrand(k.brand)}\u0000${k.name}`));
+  // 인터오션몰에서 따로 수집하는 브랜드(걸)는 퐁당 기준 품절 처리에서 뺀다.
+  // 퐁당에서 안 보이는 게 정상이라 여기서 품절로 바꾸면 안 된다.
+  const isPongdangManaged = (brand: string) => !isInteroceanBrand(brand);
 
   if (isMockMode()) {
     let soldOutCount = 0;
@@ -1234,6 +1238,7 @@ export async function reconcileSoldOutStatus(
     const now = new Date().toISOString();
     for (const row of mockStore.equipment) {
       if (row.catalog_year !== catalogYear || row.is_custom) continue;
+      if (!isPongdangManaged(row.brand)) continue;
       const key = `${row.brand}\u0000${row.name}`;
       const isSeen = seen.has(key);
       if (!isSeen && !row.is_sold_out) {
@@ -1273,6 +1278,7 @@ export async function reconcileSoldOutStatus(
   const toSoldOut: string[] = [];
   const toRestore: string[] = [];
   for (const row of data ?? []) {
+    if (!isPongdangManaged(row.brand as string)) continue;
     const key = `${row.brand as string}\u0000${row.name as string}`;
     const isSeen = seen.has(key);
     const isSoldOut = Boolean(row.is_sold_out);

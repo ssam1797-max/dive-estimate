@@ -10,6 +10,7 @@ import {
 } from "@/lib/equipment/pongdangCategories";
 import type { EquipmentImportChunkSummary } from "@/lib/equipment/types";
 import { requireAdminOrCronSecret } from "@/lib/auth/admin-session";
+import { isInteroceanBrand } from "@/lib/equipment/externalSourceBrands";
 
 // 카테고리 하나를 여러 페이지로 나눠 크롤링하고 한 번에 upsert 하므로 기본
 // 제한보다 넉넉한 처리 시간이 필요합니다. 다만 호출 1번은 PAGES_PER_CHUNK
@@ -62,12 +63,16 @@ export async function POST(request: Request) {
     // 해서, 옵션 보완은 별도 작업으로 분리했다(/api/equipment/option-backfill).
     const fallbackWarnings = fillNoOptionFallback(chunk.items);
 
+    // 걸(GULL)처럼 인터오션몰에서 따로 수집하는 브랜드는 퐁당 값을 저장하지
+    // 않는다(lib/equipment/externalSourceBrands.ts).
+    const items = chunk.items.filter((item) => !isInteroceanBrand(item.brand));
+
     // 조각 하나에 브랜드가 몇 개 섞여 있든 DB 왕복 2번(보호 품목 조회 1번 +
     // upsert 1번)으로 끝낸다 — 브랜드별로 루프 돌리던 예전 방식이 504
     // Gateway Timeout 의 주된 원인이었다(위 PAGES_PER_CHUNK 주석 참고).
     const result = await upsertEquipmentMultiBrand(
       catalogYear,
-      chunk.items.map(
+      items.map(
         ({ brand, category, name, price_retail, price_instructor, colors, sizes, image_url }) => ({
           brand,
           category,
@@ -85,14 +90,14 @@ export async function POST(request: Request) {
       category: categoryParam,
       catalogYear,
       pagesFetched: chunk.pagesFetched,
-      totalParsed: chunk.items.length,
+      totalParsed: items.length,
       insertedCount: result.insertedCount,
       updatedCount: result.updatedCount,
       protectedCount: result.protectedCount,
       failedCount: result.failedCount,
       items: result.items,
       warnings: [...chunk.warnings, ...fallbackWarnings],
-      brands: Array.from(new Set(chunk.items.map((item) => item.brand))),
+      brands: Array.from(new Set(items.map((item) => item.brand))),
       nextPage: chunk.nextPage,
     };
 
