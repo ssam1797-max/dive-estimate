@@ -121,7 +121,8 @@ export function cleanInteroceanName(rawName: string): string {
     .replace(/\[품절\]/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^(GULL|걸)\s+/i, "")
+    // "GULL 걸 루보스용 프레임"처럼 브랜드가 두 번 붙은 이름도 있다.
+    .replace(/^((GULL|걸)\s+)+/i, "")
     .trim();
 }
 
