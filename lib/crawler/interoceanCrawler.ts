@@ -329,7 +329,11 @@ function buildOptions(options: InteroceanOption[]): {
     if (size && !sizes.includes(size)) sizes.push(size);
     if (color) colorStock.set(color, (colorStock.get(color) ?? 0) + option.stock);
     if (size) sizeStock.set(size, (sizeStock.get(size) ?? 0) + option.stock);
-    if (color && size) stockByCombo.set(comboKey(color, size), option.stock);
+    // 같은 옵션 이름이 두 번 나오면 재고를 더한다(buildStockCounts 와 같은 기준).
+    if (color && size) {
+      const key = comboKey(color, size);
+      stockByCombo.set(key, (stockByCombo.get(key) ?? 0) + option.stock);
+    }
   }
 
   const soldOutColors = colors.filter((c) => (colorStock.get(c) ?? 0) <= 0);
