@@ -63,6 +63,8 @@ async function persistSyncRun(
     const response = await fetch(`${siteUrl}/api/equipment/sync-runs`, {
       method: "POST",
       headers,
+      // 기록 요청이 멈춰도 이미 끝난 동기화 함수가 붙잡혀 있지 않게 끊는다.
+      signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
         source: "scubapro",
         ...input,

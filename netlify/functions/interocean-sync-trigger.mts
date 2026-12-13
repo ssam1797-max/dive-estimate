@@ -41,6 +41,12 @@ const handler = async () => {
         failures.push(`${sources}: HTTP ${response.status}`);
       }
     } catch (error) {
+      // 시간 초과는 요청이 이미 접수돼 실행 중일 수 있어 실패로 세지 않는다. 실제 결과는
+      // 백그라운드 함수가 "데이터 동기화 현황" 실행 로그에 브랜드별로 남긴다.
+      if (error instanceof Error && error.name === "TimeoutError") {
+        console.warn(`[interocean-sync-trigger] ${sources} 응답이 10초 안에 오지 않았습니다(실행 여부는 실행 로그에서 확인).`);
+        continue;
+      }
       console.error(`[interocean-sync-trigger] ${sources} 백그라운드 함수 호출 실패:`, error);
       failures.push(`${sources}: 호출 실패`);
     }
