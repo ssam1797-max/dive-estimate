@@ -45,7 +45,8 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 function sourceLabel(source: string): string {
-  return SOURCE_LABELS[source] ?? source;
+  // "constructor" 같은 이름이 Object 기본 속성으로 잡히지 않도록 자기 속성만 본다.
+  return Object.hasOwn(SOURCE_LABELS, source) ? SOURCE_LABELS[source] : source;
 }
 
 function runSummaryMessage(run: SyncRunRecord): string {
