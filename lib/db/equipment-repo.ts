@@ -1411,14 +1411,21 @@ export async function createSyncRun(input: CreateSyncRunInput): Promise<void> {
   if (error) throw error;
 }
 
-export async function getLatestSyncRun(): Promise<SyncRunRecord | null> {
-  const runs = await getRecentSyncRuns(1);
+/**
+ * "데이터 동기화 현황" 카드의 최신 동기화 칸은 퐁당닷컴 기준이다. 스쿠버프로·
+ * 인터오션몰 실행 기록(source "scubapro", "interocean:<브랜드>")은 실행 로그에만 보인다.
+ */
+export async function getLatestSyncRun(source = "pongdang"): Promise<SyncRunRecord | null> {
+  const runs = await getRecentSyncRuns(1, source);
   return runs[0] ?? null;
 }
 
-export async function getRecentSyncRuns(limit: number): Promise<SyncRunRecord[]> {
+export async function getRecentSyncRuns(limit: number, source?: string): Promise<SyncRunRecord[]> {
   if (isMockMode()) {
-    return mockStore.syncRuns.slice(0, limit).map((r) =>
+    return mockStore.syncRuns
+      .filter((r) => !source || r.source === source)
+      .slice(0, limit)
+      .map((r) =>
       toSyncRunRecord({
         id: r.id,
         source: r.source,
@@ -1441,13 +1448,13 @@ export async function getRecentSyncRuns(limit: number): Promise<SyncRunRecord[]>
 
   const { createAdminClient } = await import("@/lib/supabase/server");
   const supabase = await createAdminClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("sync_runs")
     .select(
       "id, source, started_at, finished_at, status, total_parsed, inserted_count, updated_count, protected_count, failed_count, distinct_brand_count, distinct_category_count, sold_out_count, restored_count, message"
-    )
-    .order("created_at", { ascending: false })
-    .limit(limit);
+    );
+  if (source) query = query.eq("source", source);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
   if (error) throw error;
   return (data ?? []).map((row) =>
     toSyncRunRecord(

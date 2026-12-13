@@ -39,6 +39,46 @@ interface ChunkSummary {
   next: { page: number; offset: number } | null;
 }
 
+interface SyncRunInput {
+  startedAt: string;
+  status: "success" | "error";
+  totalParsed: number;
+  insertedCount: number;
+  updatedCount: number;
+  protectedCount: number;
+  failedCount: number;
+  soldOutCount: number;
+  message: string | null;
+}
+
+/** "데이터 동기화 현황" 실행 로그에 브랜드별로 1건 남긴다. 기록 실패는 동기화 결과를 바꾸지 않는다. */
+async function persistSyncRun(
+  siteUrl: string,
+  headers: Record<string, string>,
+  sourceKey: string,
+  input: SyncRunInput
+): Promise<void> {
+  try {
+    const response = await fetch(`${siteUrl}/api/equipment/sync-runs`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        source: `interocean:${sourceKey}`,
+        ...input,
+        finishedAt: new Date().toISOString(),
+        distinctBrandCount: 1,
+        distinctCategoryCount: 0,
+        restoredCount: 0,
+      }),
+    });
+    if (!response.ok) {
+      console.error(`[interocean-sync-background] ${sourceKey} 실행 기록 저장 거부: HTTP ${response.status}`);
+    }
+  } catch (error) {
+    console.error(`[interocean-sync-background] ${sourceKey} 실행 기록 저장 실패:`, error);
+  }
+}
+
 /**
  * 수집할 브랜드 키(lib/equipment/interoceanSources.ts 의 key). 이 함수는 위
  * 이유로 앱 코드를 import 하지 않아서 목록을 여기 따로 둔다 — 브랜드를
@@ -146,63 +186,77 @@ async function syncSource(
   const totals = { totalParsed: 0, insertedCount: 0, updatedCount: 0, protectedCount: 0, failedCount: 0 };
   const warnings: string[] = [];
   let catalogYear = new Date().getFullYear();
+  let soldOutCount = 0;
+  const startedAt = new Date().toISOString();
   const base = `${siteUrl}/api/equipment/import/interocean?source=${sourceKey}`;
 
-  let next: { page: number; offset: number } | null = { page: 1, offset: 0 };
-  let chunks = 0;
+  try {
+    let next: { page: number; offset: number } | null = { page: 1, offset: 0 };
+    let chunks = 0;
 
-  while (next !== null) {
-    chunks += 1;
-    if (chunks > MAX_CHUNKS) throw new Error("조각 수가 너무 많아 중단했습니다. 사이트 구조가 바뀌었을 수 있습니다.");
+    while (next !== null) {
+      chunks += 1;
+      if (chunks > MAX_CHUNKS) throw new Error("조각 수가 너무 많아 중단했습니다. 사이트 구조가 바뀌었을 수 있습니다.");
 
-    const url = `${base}&page=${next.page}&offset=${next.offset}`;
-    let body: ChunkSummary;
-    try {
-      body = await postJsonWithRetry<ChunkSummary>(url, headers);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "동기화에 실패했습니다.";
-      throw new Error(`[${next.page}페이지 ${next.offset}번째부터] ${message}`);
+      const url = `${base}&page=${next.page}&offset=${next.offset}`;
+      let body: ChunkSummary;
+      try {
+        body = await postJsonWithRetry<ChunkSummary>(url, headers);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "동기화에 실패했습니다.";
+        throw new Error(`[${next.page}페이지 ${next.offset}번째부터] ${message}`);
+      }
+
+      catalogYear = body.catalogYear;
+      totals.totalParsed += body.totalParsed;
+      totals.insertedCount += body.insertedCount;
+      totals.updatedCount += body.updatedCount;
+      totals.protectedCount += body.protectedCount;
+      totals.failedCount += body.failedCount;
+      seenItemIds.push(...body.seenItemIds);
+      warnings.push(...body.warnings);
+      next = body.next;
     }
 
-    catalogYear = body.catalogYear;
-    totals.totalParsed += body.totalParsed;
-    totals.insertedCount += body.insertedCount;
-    totals.updatedCount += body.updatedCount;
-    totals.protectedCount += body.protectedCount;
-    totals.failedCount += body.failedCount;
-    seenItemIds.push(...body.seenItemIds);
-    warnings.push(...body.warnings);
-    next = body.next;
-  }
+    if (totals.totalParsed === 0) {
+      throw new Error("인터오션몰에서 상품을 하나도 가져오지 못했습니다. 사이트 구조가 바뀌었을 수 있습니다.");
+    }
 
-  if (totals.totalParsed === 0) {
-    throw new Error("인터오션몰에서 상품을 하나도 가져오지 못했습니다. 사이트 구조가 바뀌었을 수 있습니다.");
-  }
+    try {
+      const result = await postJsonWithRetry<{ ok: true; soldOutCount: number }>(
+        `${base}&finalize=1`,
+        headers,
+        { catalogYear, seenItemIds }
+      );
+      soldOutCount = result.soldOutCount;
+    } catch (error) {
+      // 상품 저장은 끝났지만 "사이트에서 내려간 상품 품절 처리"를 못 했으니 실패로 알린다.
+      const message = error instanceof Error ? error.message : "요청 실패";
+      throw new Error(`상품 ${totals.totalParsed}건은 저장했지만 품절 반영에 실패했습니다: ${message}`);
+    }
 
-  let soldOutCount: number;
-  try {
-    const result = await postJsonWithRetry<{ ok: true; soldOutCount: number }>(
-      `${base}&finalize=1`,
-      headers,
-      { catalogYear, seenItemIds }
+    if (warnings.length > 0) {
+      console.warn(
+        `[interocean-sync-background] ${sourceKey} 경고 ${warnings.length}건:\n${warnings.slice(0, 30).join("\n")}`
+      );
+    }
+    console.log(
+      `[interocean-sync-background] ${sourceKey} 완료: ${totals.totalParsed}건 ` +
+        `(신규 ${totals.insertedCount} · 갱신 ${totals.updatedCount} · ` +
+        `확인필요 ${totals.protectedCount} · 실패 ${totals.failedCount} · 사이트에서 내려감 ${soldOutCount})`
     );
-    soldOutCount = result.soldOutCount;
+    await persistSyncRun(siteUrl, headers, sourceKey, {
+      startedAt,
+      status: "success",
+      ...totals,
+      soldOutCount,
+      message: warnings.length > 0 ? `경고 ${warnings.length}건: ${warnings.slice(0, 3).join(" / ")}` : null,
+    });
   } catch (error) {
-    // 상품 저장은 끝났지만 "사이트에서 내려간 상품 품절 처리"를 못 했으니 실패로 알린다.
-    const message = error instanceof Error ? error.message : "요청 실패";
-    throw new Error(`상품 ${totals.totalParsed}건은 저장했지만 품절 반영에 실패했습니다: ${message}`);
+    const message = error instanceof Error ? error.message : "동기화 중 알 수 없는 오류가 발생했습니다.";
+    await persistSyncRun(siteUrl, headers, sourceKey, { startedAt, status: "error", ...totals, soldOutCount, message });
+    throw error;
   }
-
-  if (warnings.length > 0) {
-    console.warn(
-      `[interocean-sync-background] ${sourceKey} 경고 ${warnings.length}건:\n${warnings.slice(0, 30).join("\n")}`
-    );
-  }
-  console.log(
-    `[interocean-sync-background] ${sourceKey} 완료: ${totals.totalParsed}건 ` +
-      `(신규 ${totals.insertedCount} · 갱신 ${totals.updatedCount} · ` +
-      `확인필요 ${totals.protectedCount} · 실패 ${totals.failedCount} · 사이트에서 내려감 ${soldOutCount})`
-  );
 }
 
 export default handler;

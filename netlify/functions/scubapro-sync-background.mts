@@ -35,6 +35,44 @@ interface ChunkSummary {
   warnings: string[];
   seenItemIds: string[];
   next: { section: number; page: number } | null;
+  truncated?: boolean;
+}
+
+interface SyncRunInput {
+  startedAt: string;
+  status: "success" | "error";
+  totalParsed: number;
+  insertedCount: number;
+  updatedCount: number;
+  protectedCount: number;
+  failedCount: number;
+  soldOutCount: number;
+  message: string | null;
+}
+
+/** "데이터 동기화 현황" 실행 로그에 1건 남긴다. 기록 실패는 동기화 결과를 바꾸지 않는다. */
+async function persistSyncRun(
+  siteUrl: string,
+  headers: Record<string, string>,
+  input: SyncRunInput
+): Promise<void> {
+  try {
+    const response = await fetch(`${siteUrl}/api/equipment/sync-runs`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        source: "scubapro",
+        ...input,
+        finishedAt: new Date().toISOString(),
+        distinctBrandCount: 1,
+        distinctCategoryCount: 0,
+        restoredCount: 0,
+      }),
+    });
+    if (!response.ok) console.error(`[scubapro-sync-background] 실행 기록 저장 거부: HTTP ${response.status}`);
+  } catch (error) {
+    console.error("[scubapro-sync-background] 실행 기록 저장 실패:", error);
+  }
 }
 
 const CHUNK_MAX_ATTEMPTS = 3;
@@ -96,6 +134,9 @@ const handler = async (request: Request) => {
   const totals = { totalParsed: 0, insertedCount: 0, updatedCount: 0, protectedCount: 0, failedCount: 0 };
   const warnings: string[] = [];
   let catalogYear = new Date().getFullYear();
+  let truncated = false;
+  let soldOutCount = 0;
+  const startedAt = new Date().toISOString();
 
   try {
     let next: { section: number; page: number } | null = { section: 0, page: 1 };
@@ -122,6 +163,7 @@ const handler = async (request: Request) => {
       totals.failedCount += body.failedCount;
       seenItemIds.push(...body.seenItemIds);
       warnings.push(...body.warnings);
+      if (body.truncated) truncated = true;
       next = body.next;
     }
 
@@ -129,7 +171,13 @@ const handler = async (request: Request) => {
       throw new Error("scubapro.co.kr 에서 스쿠버프로 상품을 하나도 가져오지 못했습니다. 사이트 구조가 바뀌었을 수 있습니다.");
     }
 
-    let soldOutCount = 0;
+    // 카테고리를 끝까지 못 읽었으면 못 본 상품이 품절로 잘못 바뀌므로 품절 처리를 하지 않는다.
+    if (truncated) {
+      throw new Error(
+        `상품 ${totals.totalParsed}건은 저장했지만 페이지 수 제한으로 일부 카테고리를 끝까지 못 읽어 품절 반영을 건너뛰었습니다.`
+      );
+    }
+
     try {
       const result = await postJsonWithRetry<{ ok: true; soldOutCount: number }>(
         `${siteUrl}/api/equipment/import/scubapro?finalize=1`,
@@ -138,7 +186,9 @@ const handler = async (request: Request) => {
       );
       soldOutCount = result.soldOutCount;
     } catch (error) {
-      console.error("[scubapro-sync-background] 품절 반영 실패:", error);
+      // 상품 저장은 끝났지만 "사이트에서 내려간 상품 품절 처리"를 못 했으니 실패로 알린다.
+      const message = error instanceof Error ? error.message : "요청 실패";
+      throw new Error(`상품 ${totals.totalParsed}건은 저장했지만 품절 반영에 실패했습니다: ${message}`);
     }
 
     if (warnings.length > 0) {
@@ -149,10 +199,18 @@ const handler = async (request: Request) => {
         `(신규 ${totals.insertedCount} · 갱신 ${totals.updatedCount} · ` +
         `확인필요 ${totals.protectedCount} · 실패 ${totals.failedCount} · 사이트에서 내려감 ${soldOutCount})`
     );
+    await persistSyncRun(siteUrl, headers, {
+      startedAt,
+      status: "success",
+      ...totals,
+      soldOutCount,
+      message: warnings.length > 0 ? `경고 ${warnings.length}건: ${warnings.slice(0, 3).join(" / ")}` : null,
+    });
     return new Response("ok", { status: 200 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "동기화 중 알 수 없는 오류가 발생했습니다.";
     console.error("[scubapro-sync-background] 동기화 실패:", message);
+    await persistSyncRun(siteUrl, headers, { startedAt, status: "error", ...totals, soldOutCount, message });
     return new Response(message, { status: 500 });
   }
 };

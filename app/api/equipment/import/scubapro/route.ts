@@ -32,6 +32,8 @@ export interface ScubaproChunkSummary {
   /** 이번에 확인한 상품 번호(수집 실패한 것 포함 — 품절 처리에서 빼야 함). */
   seenItemIds: string[];
   next: ScubaproCursor | null;
+  /** 페이지 수 제한으로 카테고리를 끝까지 못 읽었으면 true(품절 처리를 건너뛰어야 함). */
+  truncated: boolean;
 }
 
 function toNonNegativeInt(value: string | null, fallback: number): number {
@@ -110,6 +112,7 @@ export async function POST(request: Request) {
       warnings: chunk.warnings,
       seenItemIds: [...chunk.items.map((item) => item.itemId), ...chunk.failedItemIds],
       next: chunk.next,
+      truncated: chunk.truncated,
     };
     return NextResponse.json(summary, { status: 200 });
   } catch (error) {
