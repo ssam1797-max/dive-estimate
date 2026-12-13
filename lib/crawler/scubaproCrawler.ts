@@ -109,6 +109,8 @@ export interface ScubaproChunkResult {
   failedItemIds: string[];
   /** 다음 조각 위치. 더 없으면 null. */
   next: ScubaproCursor | null;
+  /** 페이지 수 제한에 걸려 카테고리 끝까지 못 읽었으면 true — 이때는 품절 처리를 하면 안 된다. */
+  truncated: boolean;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -414,9 +416,13 @@ function parseDetailPage(html: string): DetailPage {
     .filter((text) => text && text !== "재고확인");
 
   // "상품별 가격확인"처럼 상품 가격이 없으면 옵션 가격 중 가장 싼 값을 기준가로 쓴다.
+  // "+32,000" 같은 추가금은 상품 가격이 아니므로 빼고, 옵션 자체 가격만 본다
+  // (추가금만 있으면 가격 없음 → 가격문의로 건너뛴다).
   if (price === null) {
     const optionPrices = rawOptions
-      .map((text) => text.replace(PART_NUMBER, " ").match(PRICE_ABSOLUTE)?.[1])
+      .map((text) => text.replace(PART_NUMBER, " "))
+      .filter((text) => !PRICE_DELTA.test(text))
+      .map((text) => text.match(PRICE_ABSOLUTE)?.[1])
       .filter((v): v is string => Boolean(v))
       .map((v) => Number(v.replace(/[,.]/g, "")))
       .filter((v) => v > 0);
@@ -481,14 +487,17 @@ export async function crawlScubaproChunk(
   const warnings: string[] = [];
   const failedItemIds: string[] = [];
   const section = sections[cursor.section];
-  if (!section) return { items: [], warnings, failedItemIds, next: null };
+  if (!section) return { items: [], warnings, failedItemIds, next: null, truncated: false };
 
   const nextSection: ScubaproCursor | null =
     cursor.section + 1 < sections.length ? { section: cursor.section + 1, page: 1 } : null;
 
   if (cursor.page > MAX_PAGES_PER_SECTION) {
+    // 마지막 허용 페이지가 꽉 차서 넘어온 것일 수 있으니, 다음 페이지에 정말 상품이 있을 때만 "끝까지 못 읽음"으로 본다.
+    const overflow = await fetchListPage(section, cursor.page);
+    if (overflow.length === 0) return { items: [], warnings, failedItemIds, next: nextSection, truncated: false };
     warnings.push(`[${section.depth1} > ${section.depth2}] 페이지가 너무 많아 ${MAX_PAGES_PER_SECTION}페이지에서 멈췄습니다.`);
-    return { items: [], warnings, failedItemIds, next: nextSection };
+    return { items: [], warnings, failedItemIds, next: nextSection, truncated: true };
   }
 
   const listItems = await fetchListPage(section, cursor.page);
@@ -517,5 +526,5 @@ export async function crawlScubaproChunk(
   const next =
     listItems.length >= SCUBAPRO_PAGE_SIZE ? { section: cursor.section, page: cursor.page + 1 } : nextSection;
 
-  return { items, warnings, failedItemIds, next };
+  return { items, warnings, failedItemIds, next, truncated: false };
 }

@@ -35,6 +35,20 @@ function formatDateTime(iso: string): string {
   return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
 }
 
+const SOURCE_LABELS: Record<string, string> = {
+  pongdang: "퐁당닷컴",
+  scubapro: "스쿠버프로",
+  "interocean:gull": "인터오션몰 걸",
+  "interocean:streamtrail": "인터오션몰 스트림트레일",
+  "interocean:trion": "인터오션몰 트라이온",
+  "interocean:oceanreef": "인터오션몰 오션리프",
+};
+
+function sourceLabel(source: string): string {
+  // "constructor" 같은 이름이 Object 기본 속성으로 잡히지 않도록 자기 속성만 본다.
+  return Object.hasOwn(SOURCE_LABELS, source) ? SOURCE_LABELS[source] : source;
+}
+
 function runSummaryMessage(run: SyncRunRecord): string {
   if (run.status === "error") return run.message ?? "동기화에 실패했습니다.";
   const soldOutPart =
@@ -127,7 +141,9 @@ export function SyncStatusCard({ latestRun, recentRuns, pendingReviewCount }: Sy
                     <XCircle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
                   )}
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="text-muted-foreground">{formatDateTime(run.finishedAt)}</span>
+                    <span className="text-muted-foreground">
+                      {formatDateTime(run.finishedAt)} · {sourceLabel(run.source)}
+                    </span>
                     <span className="break-words">{runSummaryMessage(run)}</span>
                   </div>
                 </li>
