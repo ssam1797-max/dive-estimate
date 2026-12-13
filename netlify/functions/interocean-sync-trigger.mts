@@ -31,7 +31,8 @@ const handler = async () => {
     try {
       const response = await fetch(
         `${siteUrl}/.netlify/functions/interocean-sync-background?sources=${sources}`,
-        { method: "POST", headers: { "x-cron-secret": cronSecret } }
+        // 예약 함수는 약 30초 안에 끝나야 해서, 한 묶음 호출이 멈춰도 다음 묶음을 부를 수 있게 끊는다.
+        { method: "POST", headers: { "x-cron-secret": cronSecret }, signal: AbortSignal.timeout(10000) }
       );
       if (response.ok) {
         console.log(`[interocean-sync-trigger] ${sources} 백그라운드 동기화 호출 상태: ${response.status}`);

@@ -36,6 +36,7 @@ interface ChunkSummary {
   failedCount: number;
   warnings: string[];
   seenItemIds: string[];
+  items?: { category?: string }[];
   next: { page: number; offset: number } | null;
 }
 
@@ -48,6 +49,8 @@ interface SyncRunInput {
   protectedCount: number;
   failedCount: number;
   soldOutCount: number;
+  /** 이번에 저장한 상품의 카테고리 수. */
+  distinctCategoryCount: number;
   message: string | null;
 }
 
@@ -67,7 +70,8 @@ async function persistSyncRun(
         ...input,
         finishedAt: new Date().toISOString(),
         distinctBrandCount: 1,
-        distinctCategoryCount: 0,
+        // 수입사 사이트 수집은 품절이던 상품이 다시 보이면 저장 때 바로 재고 있음으로 바뀌어,
+        // 퐁당처럼 "재입고"를 따로 세지 않는다.
         restoredCount: 0,
       }),
     });
@@ -188,6 +192,7 @@ async function syncSource(
   let catalogYear = new Date().getFullYear();
   let soldOutCount = 0;
   const startedAt = new Date().toISOString();
+  const categories = new Set<string>();
   const base = `${siteUrl}/api/equipment/import/interocean?source=${sourceKey}`;
 
   try {
@@ -215,6 +220,7 @@ async function syncSource(
       totals.failedCount += body.failedCount;
       seenItemIds.push(...body.seenItemIds);
       warnings.push(...body.warnings);
+      for (const item of body.items ?? []) if (item.category) categories.add(item.category);
       next = body.next;
     }
 
@@ -250,11 +256,12 @@ async function syncSource(
       status: "success",
       ...totals,
       soldOutCount,
+      distinctCategoryCount: categories.size,
       message: warnings.length > 0 ? `경고 ${warnings.length}건: ${warnings.slice(0, 3).join(" / ")}` : null,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "동기화 중 알 수 없는 오류가 발생했습니다.";
-    await persistSyncRun(siteUrl, headers, sourceKey, { startedAt, status: "error", ...totals, soldOutCount, message });
+    await persistSyncRun(siteUrl, headers, sourceKey, { startedAt, status: "error", ...totals, soldOutCount, distinctCategoryCount: categories.size, message });
     throw error;
   }
 }

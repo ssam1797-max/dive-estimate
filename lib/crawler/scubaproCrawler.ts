@@ -493,6 +493,9 @@ export async function crawlScubaproChunk(
     cursor.section + 1 < sections.length ? { section: cursor.section + 1, page: 1 } : null;
 
   if (cursor.page > MAX_PAGES_PER_SECTION) {
+    // 마지막 허용 페이지가 꽉 차서 넘어온 것일 수 있으니, 다음 페이지에 정말 상품이 있을 때만 "끝까지 못 읽음"으로 본다.
+    const overflow = await fetchListPage(section, cursor.page);
+    if (overflow.length === 0) return { items: [], warnings, failedItemIds, next: nextSection, truncated: false };
     warnings.push(`[${section.depth1} > ${section.depth2}] 페이지가 너무 많아 ${MAX_PAGES_PER_SECTION}페이지에서 멈췄습니다.`);
     return { items: [], warnings, failedItemIds, next: nextSection, truncated: true };
   }
