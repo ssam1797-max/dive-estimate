@@ -303,7 +303,8 @@ export async function upsertSourceMallItems(
 
 /**
  * 사이트 전체 수집이 끝까지 성공한 뒤 1번 호출한다. 이번에 보이지 않은
- * 상품(사이트에서 내려감)을 품절로 표시한다. 보인 상품의 품절 여부는
+ * 상품(사이트에서 내려감, 또는 품절이라 가격이 숨겨져 저장하지 못한 상품)을
+ * 품절로 표시한다. 보인 상품의 품절 여부는
  * upsertSourceMallItems 가 이미 사이트 재고 기준으로 저장했다.
  */
 export async function markMissingSourceMallItemsSoldOut(

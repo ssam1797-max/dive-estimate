@@ -80,7 +80,10 @@ export interface InteroceanItem {
 export interface InteroceanChunkResult {
   items: InteroceanItem[];
   warnings: string[];
-  /** 상세 수집에 실패한 상품 it_id. 이번에 못 봤을 뿐이라 품절 처리하면 안 된다. */
+  /**
+   * 상세 수집에 실패한 상품 it_id. 이번에 못 봤을 뿐이라 품절 처리하면 안 된다.
+   * 품절이라 가격이 없는 상품은 여기 넣지 않는다(finalize 에서 품절로 바뀌어야 함).
+   */
   failedItemIds: string[];
   /** 다음 조각 위치. 더 없으면 null. */
   next: { page: number; offset: number } | null;
@@ -448,7 +451,13 @@ export async function crawlInteroceanChunk(
       if (result.status === "fulfilled") {
         if (result.value === null) return;
         if (result.value.price_retail > 0) items.push(result.value);
-        else {
+        else if (result.value.is_sold_out) {
+          // 품절 상품은 사이트가 가격을 숨겨 저장할 수 없다. 실패 목록(failedItemIds)에
+          // 넣으면 "이번에 못 본 상품"이 돼 품절 처리에서 빠지고, DB에는 재고 있음으로
+          // 남는다. 그래서 어디에도 넣지 않는다 — 브랜드 수집이 끝까지 성공하면
+          // finalize(markMissingInteroceanItemsSoldOut)가 이 상품을 품절로 바꾼다.
+          return;
+        } else {
           failedItemIds.push(listItem.itemId);
           warnings.push(`[${listItem.rawName}] 가격을 찾지 못해 건너뛰었습니다.`);
         }
