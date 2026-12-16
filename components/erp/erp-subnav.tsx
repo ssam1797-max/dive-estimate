@@ -10,6 +10,7 @@ const TABS = [
   { href: "/erp/partners", label: "거래처" },
   { href: "/erp/items", label: "품목·재고" },
   { href: "/erp/reports", label: "보고서" },
+  { href: "/erp/idcmap", label: "IDC맵 가져오기" },
 ];
 
 export function ErpSubnav() {
