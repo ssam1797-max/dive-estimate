@@ -180,7 +180,8 @@ function floorWon(value: number): number {
  * 이라 마찬가지로 이 예외 대상이 아니다(항상 실제 입력값이 우선).
  * 기존 호출부는 이 인자를 넘기지 않으면 지금까지와 완전히 동일하게
  * 동작한다(하위 호환). 우선순위:
- *   - CENTER: overrideRate > 브랜드 수동(is_custom) 할인율 > realPrices > 브랜드 자동 할인율
+ *   - CENTER·INSTRUCTOR: overrideRate > 브랜드 수동(is_custom) 할인율(0%가 아닐 때) > realPrices > 브랜드 할인율
+ *     (2026-12-17 변경: 샵가도 수동 할인율 우선, 0%는 '비워 둠'으로 보고 수집값 사용)
  *   - 그 외 등급: overrideRate > realPrices > 브랜드 할인율(수동/자동 무관)
  *
  * 결과값은 소수점을 버리는 절사(floorWon)로 원단위까지 정리한다.
@@ -221,7 +222,10 @@ export function calculateEffectiveUnitPrice(
   if (numericListPrice < 0) return Math.round(numericListPrice);
 
   const brandRates = findDiscountRates(brand, discountPolicies);
-  const brandCustomOverridesReal = tier === "CENTER" && brandRates?.is_custom === true;
+  // 2026-12-17 대표님 결정: 직접 저장(is_custom)한 브랜드는 샵가·공급가 둘 다 수집값보다 저장한 할인율이 먼저.
+  // 단, 그 등급 할인율이 0%(비워 둠)면 수집값을 씀 — 0%로 덮어써 소비자가가 되는 일을 막음(마레스 사례)
+  const brandCustomOverridesReal =
+    (tier === "CENTER" || tier === "INSTRUCTOR") && brandRates?.is_custom === true && rateForTier(tier, brandRates) > 0;
 
   if (overrideRate == null && !brandCustomOverridesReal) {
     const real = realPriceForTier(tier, realPrices);
