@@ -48,7 +48,7 @@ export const IDCMAP_KIND_LABEL: Record<IdcmapEvent["kind"], string> = {
 
 type Link = { url: string; publishable_key: string; token: string };
 
-async function loadLink(): Promise<Link> {
+export async function loadLink(): Promise<Link> {
   const supabase = await createAdminClient();
   const { data, error } = await supabase.rpc("idcmap_link");
   const row = (Array.isArray(data) ? data[0] : data) as Partial<Link> | null;
@@ -58,7 +58,7 @@ async function loadLink(): Promise<Link> {
   return row as Link;
 }
 
-async function idcmapRpc<T>(link: Link, fn: string, body: Record<string, unknown>): Promise<T> {
+export async function idcmapRpc<T>(link: Link, fn: string, body: Record<string, unknown>): Promise<T> {
   const key = link.publishable_key;
   const res = await fetch(`${link.url.replace(/\/$/, "")}/rest/v1/rpc/${fn}`, {
     method: "POST",
