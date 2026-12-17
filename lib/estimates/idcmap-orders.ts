@@ -6,8 +6,8 @@ import { getNextEstimateNumber } from "@/lib/db/estimate-repo";
 /**
  * IDC맵(idcmap.kr) 강사 장비 주문 → 견적서 보관함 (DB 00036 · IDC맵 0091 pro_estimate_feed)
  *
- * - IDC맵 주문 1건(장비 줄만) = 견적서 1장. 상태 '승인됨', 가격 등급 '샵가'(INSTRUCTOR)
- *   단가 = 강사가 주문할 때 낸 값(샵가 스냅샷). 공급가·원가는 지금 장비 값으로 채움(관리자만 봄)
+ * - IDC맵 주문 1건(장비 줄만) = 견적서 1장. 상태 '승인됨', 가격 등급 '공급가'(CENTER, 2026-12-17 대표님 결정)
+ *   단가 = 강사가 주문할 때 낸 값(공급가 스냅샷). 샵가·원가는 지금 장비 값으로 채움(관리자만 봄)
  * - 공급자 = 기본 공급자(idcmap_estimate_settings, 처음 값 씨유(SEAU)), 공급받는자 = 주문한 강사
  *   (profiles.idcmap_key 로 연결 — 처음이면 새로 만듦). 둘 다 수정 화면에서 바꿀 수 있음
  * - 받는사람(발주 배송지) = IDC맵 장비 택배 주소 → [발주 복사]에 그대로
@@ -82,14 +82,14 @@ async function createEstimateFor(supabase: Admin, o: IdcmapOrder, providerId: st
 
   // 지금 장비 마스터 (종류·공급가·원가). 지워진 장비는 연결 없이 이름만
   const ids = [...new Set(lines.map((l) => l.equipment_id).filter((v): v is string => Boolean(v)))];
-  const master = new Map<string, { category: string; price_center: number | null; price_cost: number | null }>();
+  const master = new Map<string, { category: string; price_instructor: number | null; price_cost: number | null }>();
   if (ids.length) {
-    const { data, error } = await supabase.from("equipment").select("id, category, price_center, price_cost").in("id", ids);
+    const { data, error } = await supabase.from("equipment").select("id, category, price_instructor, price_cost").in("id", ids);
     if (error) throw new Error(`장비 조회 실패: ${error.message}`);
     for (const e of data ?? []) {
       master.set(e.id as string, {
         category: (e.category as string) ?? "",
-        price_center: e.price_center == null ? null : Number(e.price_center),
+        price_instructor: e.price_instructor == null ? null : Number(e.price_instructor),
         price_cost: e.price_cost == null ? null : Number(e.price_cost),
       });
     }
@@ -108,8 +108,8 @@ async function createEstimateFor(supabase: Admin, o: IdcmapOrder, providerId: st
       unit_price: l.unit_price,
       item_remarks: l.note?.trim() || null,
       price_retail: l.price_retail,
-      price_instructor: l.unit_price,
-      price_center: m?.price_center ?? null,
+      price_instructor: m?.price_instructor ?? null,
+      price_center: l.unit_price,
       price_cost: m?.price_cost ?? null,
     };
   });
@@ -128,7 +128,7 @@ async function createEstimateFor(supabase: Admin, o: IdcmapOrder, providerId: st
       p_receiver_id: receiverId,
       p_remarks: remarks,
       p_template_name: null,
-      p_price_tier: "INSTRUCTOR",
+      p_price_tier: "CENTER",
       p_items: items,
     });
     if (!error) estimateId = data as string;
