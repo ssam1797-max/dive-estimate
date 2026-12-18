@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { importIdcmapAction, linkIdcmapPartnerAction } from "@/lib/erp/idcmap-actions";
+import { createIdcmapPartnerAction, importIdcmapAction, linkIdcmapPartnerAction } from "@/lib/erp/idcmap-actions";
 
 /** [IDC맵에서 가져오기] */
 export function IdcmapImportButton({ count }: { count: number }) {
@@ -21,7 +21,10 @@ export function IdcmapImportButton({ count }: { count: number }) {
             setMessage(
               r.error
                 ? { ok: false, text: `멈췄어요 (전표 ${r.imported}건까지 반영): ${r.error}` }
-                : { ok: true, text: `전표 ${r.imported}건을 썼어요${r.partnersCreated ? ` · 새 거래처 ${r.partnersCreated}곳` : ""}${r.skipped ? ` · 이미 있던 ${r.skipped}건은 건너뜀` : ""}` },
+                : {
+                    ok: true,
+                    text: `전표 ${r.imported}건을 썼어요${r.partnersCreated ? ` · 새 거래처 ${r.partnersCreated}곳` : ""}${r.skipped ? ` · 이미 있던 ${r.skipped}건은 건너뜀` : ""}${r.held ? ` · 거래처를 골라 주세요 ${r.held}건 (${r.notes.join(", ")})` : ""}`,
+                  },
             );
             router.refresh();
           })
@@ -34,46 +37,86 @@ export function IdcmapImportButton({ count }: { count: number }) {
   );
 }
 
-/** 처음 보는 IDC맵 거래처 → 기존 거래처에 연결 */
+/** 아직 연결 안 된 IDC맵 거래처 → 기존 거래처 고르기(연결표에 저장) 또는 지금 새로 만들기 */
 export function IdcmapPartnerLink({
   idcmapKey,
   suggested,
   partners,
+  candidates,
 }: {
   idcmapKey: string;
   suggested: number | null;
   partners: { id: number; name: string; kind: string }[];
+  /** 같은 이름 거래처 (여러 곳일 때 위에 먼저) */
+  candidates?: { id: number; name: string }[];
 }) {
   const router = useRouter();
   const [value, setValue] = useState(suggested ? String(suggested) : "");
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const candidateIds = new Set((candidates ?? []).map((c) => c.id));
+  const run = (fn: () => Promise<{ ok: boolean; error: string | null }>) =>
+    start(async () => {
+      const r = await fn();
+      setError(r.ok ? null : r.error);
+      router.refresh();
+    });
   return (
     <span className="flex flex-wrap items-center gap-2">
       <select value={value} onChange={(e) => setValue(e.target.value)} className="h-8 max-w-72 rounded-md border bg-background px-2 text-sm" aria-label="연결할 거래처">
-        <option value="">새 거래처로 만들기</option>
-        {partners.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
+        <option value="">기존 거래처 고르기…</option>
+        {candidates && candidates.length > 0 && (
+          <optgroup label="같은 이름">
+            {candidates.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} (#{p.id})
+              </option>
+            ))}
+          </optgroup>
+        )}
+        <optgroup label="전체">
+          {partners
+            .filter((p) => !candidateIds.has(p.id))
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+        </optgroup>
       </select>
+      <Button type="button" size="sm" variant="outline" disabled={pending || !value} onClick={() => run(() => linkIdcmapPartnerAction(idcmapKey, Number(value)))}>
+        연결
+      </Button>
+      <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => run(() => createIdcmapPartnerAction(idcmapKey))}>
+        새로 만들기
+      </Button>
+      {error && <span className="text-xs text-destructive">{error}</span>}
+    </span>
+  );
+}
+
+/** 이미 연결된 key 연결 해제 */
+export function IdcmapPartnerUnlink({ idcmapKey }: { idcmapKey: string }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <span className="inline-flex items-center gap-2">
       <Button
         type="button"
         size="sm"
-        variant="outline"
-        disabled={pending || !value}
+        variant="ghost"
+        disabled={pending}
         onClick={() =>
           start(async () => {
-            const r = await linkIdcmapPartnerAction(idcmapKey, value ? Number(value) : null);
+            const r = await linkIdcmapPartnerAction(idcmapKey, null);
             setError(r.ok ? null : r.error);
             router.refresh();
           })
         }
       >
-        연결
+        {pending ? "해제 중…" : "연결 해제"}
       </Button>
-      {suggested && <span className="text-xs text-muted-foreground">이름이 같은 거래처를 골라 뒀어요</span>}
       {error && <span className="text-xs text-destructive">{error}</span>}
     </span>
   );

@@ -2,24 +2,40 @@
 
 import { revalidatePath } from "next/cache";
 import { getIsAdmin } from "@/lib/auth/admin-session";
-import { importPending, linkPartner } from "@/lib/erp/idcmap";
+import { createPartnerForKey, importPending, linkPartner } from "@/lib/erp/idcmap";
 
 /** [IDC맵에서 가져오기] */
 export async function importIdcmapAction() {
-  if (!(await getIsAdmin())) return { imported: 0, skipped: 0, partnersCreated: 0, error: "관리자 모드에서만 사용할 수 있습니다." };
+  if (!(await getIsAdmin())) return { imported: 0, skipped: 0, partnersCreated: 0, held: 0, notes: [] as string[], error: "관리자 모드에서만 사용할 수 있습니다." };
   const r = await importPending("manual");
   revalidatePath("/erp", "layout");
   return r;
 }
 
-/** IDC맵 거래처를 기존 거래처에 연결 (빈 값 = 새 거래처로 만들기) */
+/** IDC맵 거래처 key 모양: user:<회원id> · supplier:<id> · customer:name:<이름> · supplier:name:<이름> (IDC맵 0092) */
+const KEY_RE = /^(user:[0-9a-f-]{36}|supplier:[a-z]{2,30}|(customer|supplier):name:[^\s]{1,100})$/u;
+
+/** IDC맵 거래처를 기존 거래처에 연결 (partnerId = null 이면 연결 해제) */
 export async function linkIdcmapPartnerAction(idcmapKey: string, partnerId: number | null) {
   if (!(await getIsAdmin())) return { ok: false, error: "관리자 모드에서만 사용할 수 있습니다." };
-  if (!/^(user|supplier):[A-Za-z0-9-]{2,60}$/.test(idcmapKey)) return { ok: false, error: "잘못된 요청입니다." };
+  if (!KEY_RE.test(idcmapKey)) return { ok: false, error: "잘못된 요청입니다." };
   try {
     await linkPartner(idcmapKey, partnerId);
     revalidatePath("/erp/idcmap");
     return { ok: true, error: null };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** 미리보기 [새로 만들기]: 이 IDC맵 거래처를 새 거래처로 만들고 연결 */
+export async function createIdcmapPartnerAction(idcmapKey: string) {
+  if (!(await getIsAdmin())) return { ok: false, error: "관리자 모드에서만 사용할 수 있습니다." };
+  if (!KEY_RE.test(idcmapKey)) return { ok: false, error: "잘못된 요청입니다." };
+  try {
+    const p = await createPartnerForKey(idcmapKey);
+    revalidatePath("/erp", "layout");
+    return { ok: true, error: null, name: p.name };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

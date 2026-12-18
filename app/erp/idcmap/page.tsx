@@ -1,6 +1,6 @@
 import { previewImport, recentRuns, IDCMAP_KIND_LABEL } from "@/lib/erp/idcmap";
 import { formatWon } from "@/lib/erp/format";
-import { IdcmapImportButton, IdcmapPartnerLink } from "@/components/erp/idcmap-import";
+import { IdcmapImportButton, IdcmapPartnerLink, IdcmapPartnerUnlink } from "@/components/erp/idcmap-import";
 
 export const metadata = { title: "IDC맵 가져오기 · 장부" };
 
@@ -40,19 +40,41 @@ export default async function IdcmapImportPage() {
             </span>
           </div>
 
+          {preview.held > 0 && (
+            <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+              거래처를 골라 주세요 <strong>{preview.held}건</strong> — 같은 이름의 거래처가 여러 곳이라, 아래에서 고르기 전까지는 가져올 때 건너뛰어요.
+            </p>
+          )}
+
           {preview.unlinked.length > 0 && (
             <section className="space-y-2 rounded-lg border p-4">
-              <h2 className="font-medium">처음 보는 거래처</h2>
+              <h2 className="font-medium">아직 연결 안 된 거래처</h2>
               <p className="text-xs text-muted-foreground">
-                이미 장부에 있는 거래처면 골라서 [연결]하세요(예: 퐁당닷컴). 그대로 두면 가져올 때 새 거래처로 만들어요(이름·연락처는 나중에 고칠 수 있어요).
+                가져올 때 이렇게 돼요 — ① 연결된 거래처 ② 사업자번호가 같은 거래처 1곳 ③ 이름이 같은 거래처 1곳(공백·(주)·주식회사 무시) ④ 없으면 새 거래처.
+                다르게 하려면 기존 거래처를 골라 [연결]하거나 [새로 만들기]를 누르세요.
               </p>
               <ul className="divide-y">
                 {preview.unlinked.map((u) => (
-                  <li key={u.key} className="flex flex-wrap items-center gap-3 py-2 text-sm">
-                    <span className="min-w-40 font-medium">
-                      {u.name} <span className="text-xs text-muted-foreground">({u.type === "instructor" ? "강사" : "공급처"})</span>
-                    </span>
-                    <IdcmapPartnerLink idcmapKey={u.key} suggested={u.suggested} partners={preview!.partners} />
+                  <li key={u.key} className="space-y-1 py-2 text-sm">
+                    <div className="flex flex-wrap items-baseline gap-x-3">
+                      <span className="font-medium">
+                        {u.name} <span className="text-xs text-muted-foreground">({u.type === "instructor" ? "강사" : "공급처"} · 거래 {u.events}건)</span>
+                      </span>
+                      {u.plan.action === "link" && (
+                        <span className="text-emerald-700">
+                          → 기존 거래처 <strong>{u.plan.partnerName}</strong>에 연결{u.plan.by === "biz_no" ? " (사업자번호 같음)" : " (이름 같음)"}
+                        </span>
+                      )}
+                      {u.plan.action === "create" && <span className="text-muted-foreground">→ 새 거래처로 만듦</span>}
+                      {u.plan.action === "ambiguous" && <span className="font-medium text-amber-700">→ 같은 이름 {u.plan.candidates.length}곳 — 골라 주세요</span>}
+                      <span className="text-xs text-muted-foreground break-all">{u.key}</span>
+                    </div>
+                    <IdcmapPartnerLink
+                      idcmapKey={u.key}
+                      suggested={u.plan.action === "link" ? u.plan.partnerId : null}
+                      partners={preview!.partners}
+                      candidates={u.plan.action === "ambiguous" ? u.plan.candidates : undefined}
+                    />
                   </li>
                 ))}
               </ul>
@@ -101,6 +123,24 @@ export default async function IdcmapImportPage() {
         </>
       )}
 
+      {preview && preview.linkedKeys.length > 0 && (
+        <details className="rounded-lg border p-4">
+          <summary className="cursor-pointer font-medium">이미 연결된 IDC맵 거래처 {preview.linkedKeys.length}개</summary>
+          <p className="mt-2 text-xs text-muted-foreground">
+            IDC맵 거래처 key → 장부 거래처. 잘못 붙은 연결(예: 관리자 계정 user:… 가 다른 거래처에 붙음)은 [연결 해제]하면 다음 가져오기 때 다시 찾아요. 이미 쓴 전표는 그대로예요.
+          </p>
+          <ul className="mt-2 divide-y text-sm">
+            {preview.linkedKeys.map((k) => (
+              <li key={k.key} className="flex flex-wrap items-center gap-x-3 py-1.5">
+                <span className="font-medium">{k.partnerName}</span>
+                <span className="text-xs text-muted-foreground break-all">{k.key}</span>
+                <IdcmapPartnerUnlink idcmapKey={k.key} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       <section className="space-y-2">
         <h2 className="font-medium">최근 가져오기</h2>
         {runs.length === 0 ? (
@@ -112,6 +152,8 @@ export default async function IdcmapImportPage() {
                 {new Date(r.ran_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} · {r.mode === "auto" ? "자동" : "버튼"} · 전표 {r.imported}건
                 {r.skipped > 0 && ` · 이미 있음 ${r.skipped}건`}
                 {r.partners_created > 0 && ` · 새 거래처 ${r.partners_created}곳`}
+                {!!r.held && <span className="text-amber-700"> · 건너뜀 {r.held}건</span>}
+                {r.note && <span className="text-amber-700"> · {r.note}</span>}
                 {r.error && ` · 오류: ${r.error}`}
               </li>
             ))}
