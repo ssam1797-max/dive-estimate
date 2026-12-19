@@ -7,7 +7,8 @@ import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { changeLinePricesAction, changeVouchersAction } from "@/lib/erp/actions";
+import { changeLinePricesAction, changeVouchersAction, deleteVouchersAction } from "@/lib/erp/actions";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { consumerDiscountText, formatWon } from "@/lib/erp/format";
 import { VOUCHER_KIND_LABEL, type VoucherKind } from "@/lib/erp/types";
 import { KindBadge } from "@/components/erp/kind-badge";
@@ -171,6 +172,7 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
   const [newDate, setNewDate] = React.useState(day ?? "");
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmDel, setConfirmDel] = React.useState(false);
   // 단가 바로 고치기: `${전표id}:${줄번호}` → 새 단가
   const [prices, setPrices] = React.useState<Map<string, number>>(new Map());
   const [priceBusy, setPriceBusy] = React.useState(false);
@@ -209,6 +211,16 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
     } finally {
       setBusy(false);
     }
+  };
+
+  const removePicked = async () => {
+    const ids = [...picked];
+    const res = await deleteVouchersAction(ids);
+    // 확인 창 안에 오류를 보여주도록 던진다
+    if (!res.ok) throw new Error(res.error);
+    setMsg({ ok: true, text: `${res.id}건을 삭제했어요.` });
+    setPicked(new Set());
+    router.refresh();
   };
 
   const changed = [...prices.entries()].filter(([k, p]) => {
@@ -377,7 +389,7 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
       {list.length > 0 && (
         <div className="mt-auto flex flex-col gap-2 border-t bg-muted/30 p-3 text-sm">
           <div className="text-muted-foreground">
-            {picked.size === 0 ? "여러 건의 날짜·종류를 한꺼번에 바꾸려면 앞의 칸을 체크하세요." : `${picked.size}건 선택`}
+            {picked.size === 0 ? "여러 건의 날짜·종류를 한꺼번에 바꾸거나 삭제하려면 앞의 칸을 체크하세요." : `${picked.size}건 선택`}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -410,10 +422,42 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
             {picked.size > 0 && !allItems && !allMoney && (
               <span className="text-xs text-muted-foreground">종류 변경은 매출·매입끼리, 입금·출금끼리 골랐을 때만 돼요.</span>
             )}
+            <Button
+              variant="destructive"
+              className="ml-auto"
+              disabled={busy || picked.size === 0}
+              onClick={() => {
+                setMsg(null);
+                setConfirmDel(true);
+              }}
+            >
+              선택 삭제{picked.size > 0 ? ` (${picked.size}건)` : ""}
+            </Button>
           </div>
           {msg && <p className={msg.ok ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}>{msg.text}</p>}
         </div>
       )}
+      <ConfirmDialog
+        open={confirmDel}
+        onOpenChange={setConfirmDel}
+        title={`전표 ${pickedList.length}건을 삭제할까요?`}
+        description={`합계 ${formatWon(pickedList.reduce((s, v) => s + v.total, 0))}원 · 삭제하면 되돌릴 수 없고, 잔액·재고·보고서에서도 빠져요.`}
+        confirmLabel={`${pickedList.length}건 삭제`}
+        onConfirm={removePicked}
+      >
+        <ul className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2 text-sm">
+          {pickedList.map((v) => (
+            <li key={v.id} className="flex items-center gap-2">
+              <KindBadge kind={v.kind} />
+              <span className="min-w-0 flex-1 truncate">
+                {v.partner ? `${v.partner} · ` : ""}
+                {v.summary || VOUCHER_KIND_LABEL[v.kind]}
+              </span>
+              <span className="shrink-0 tabular-nums">{formatWon(v.total)}</span>
+            </li>
+          ))}
+        </ul>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -161,12 +161,13 @@ export function VoucherForm({
     () =>
       [...partners]
         .filter((p) => p.active || p.id === partnerId)
-        .sort((a, b) => a.name.localeCompare(b.name, "ko"))
+        .sort(byRecentUse)
         .map((p) => partnerOption(p)),
     [partners, partnerId]
   );
   const cardOptions = partners
     .filter((p) => p.kind === "card")
+    .sort(byRecentUse)
     .map((p) => partnerOption(p));
   const itemOptions = React.useMemo(
     () =>
@@ -939,12 +940,26 @@ function NumInput({
 export type { Partner };
 
 /** 거래처 선택 목록: 회사명·대표자명·담당자명(·전화)으로 찾을 수 있게 */
+/** 최근에 거래한 거래처가 위로 (거래 없는 곳은 아래에 가나다순) */
+function byRecentUse(a: PartnerWithBalance, b: PartnerWithBalance) {
+  const da = a.last_date ?? "";
+  const db = b.last_date ?? "";
+  if (da !== db) return da < db ? 1 : -1;
+  return a.name.localeCompare(b.name, "ko");
+}
+
 function partnerOption(p: PartnerWithBalance) {
   const people = [p.rep_name && `대표 ${p.rep_name}`, p.contact && `담당 ${p.contact}`].filter(Boolean).join(" · ");
   return {
     value: String(p.id),
     label: p.name,
-    description: [PARTNER_KIND_LABEL[p.kind], people].filter(Boolean).join(" · "),
+    description: [
+      PARTNER_KIND_LABEL[p.kind],
+      people,
+      p.last_date ? `최근 ${p.last_date.slice(2).replace(/-/g, ".")}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
     keywords: [p.rep_name, p.contact, p.tel, p.mobile].filter(Boolean).join(" "),
   };
 }
