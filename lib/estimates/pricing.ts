@@ -115,7 +115,7 @@ function normalizeBrandKey(brand: string): string {
  * 으로 빠지는 게 실제 버그였다 — 가격 탭을 바꿔도 단가가 안 바뀐 이유.
  * 대소문자/앞뒤 공백을 무시하고 비교해서 이 불일치를 흡수한다.
  */
-function findDiscountRates(
+export function findDiscountRates(
   brand: string,
   discountPolicies: DiscountPolicyMap
 ): BrandDiscountRates | undefined {

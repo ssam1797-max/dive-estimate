@@ -1,5 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
+import { getDiscountPolicyMap } from "@/lib/db/discount-policy-repo";
+import { calculateEffectiveUnitPrice, findDiscountRates, type DiscountPolicyMap } from "@/lib/estimates/pricing";
 
 /**
  * IDC맵 장비·교재 → ERP 품목 연결 (DB 00038)
@@ -9,6 +11,7 @@ import { createAdminClient } from "@/lib/supabase/server";
  * - 새 품목: 이름 '브랜드-종류(모델)' (기존 품목 방식, 예: 아토믹-레귤레이터(ST1)), 매입가 = 장비 원가, 판매가 = 강사가, 소비가 = 정가,
  *   면세, 재고 관리 켬, 그룹 = 스쿠버장비(교재는 교재)
  * - 색·사이즈는 품목을 나누지 않고 전표 줄 적요로
+ * - 원가: 견적 프로그램과 같은 계산(equipmentCost) — 품목별 예외 할인율 > 장비 원가 입력값 > 브랜드 원가 할인율
  */
 
 type Admin = Awaited<ReturnType<typeof createAdminClient>>;
@@ -22,7 +25,31 @@ export type EquipmentRow = {
   price_cost: number | null;
   price_retail: number | null;
   price_instructor: number | null;
+  override_discount_rate: number | null;
 };
+
+/**
+ * 장비 원가 — 견적 프로그램 '원가' 등급과 같은 계산 (lib/estimates/pricing.ts calculateEffectiveUnitPrice, COST)
+ *   품목별 예외 할인율 > 장비에 직접 입력한 원가(price_cost) > 브랜드 할인율 설정의 원가 할인율
+ *   원가를 정한 적이 없으면(예외·입력값 없고 브랜드 원가 할인율이 0%이며 직접 저장 안 함) null = '원가 확인 필요'
+ */
+export function equipmentCost(eq: EquipmentRow | undefined, policies: DiscountPolicyMap): number | null {
+  if (!eq) return null;
+  const retail = Number(eq.price_retail ?? 0);
+  const rates = findDiscountRates(eq.brand ?? "", policies);
+  const known =
+    eq.override_discount_rate != null ||
+    (eq.price_cost != null && Number(eq.price_cost) > 0) ||
+    (rates != null && (Number(rates.rate_cost) > 0 || rates.is_custom === true));
+  if (!known || !(retail > 0 || eq.price_cost != null)) return null;
+  const cost = calculateEffectiveUnitPrice(retail, eq.brand ?? "", "COST", policies, eq.override_discount_rate, { cost: eq.price_cost });
+  return cost > 0 ? cost : null;
+}
+
+/** 브랜드 할인율 설정 (견적 프로그램과 같은 표) */
+export async function loadPolicies(): Promise<DiscountPolicyMap> {
+  return getDiscountPolicyMap();
+}
 type ItemRow = { id: number; name: string; purchase_price: number | null };
 
 /** 품목 연결 key (없으면 품목 연결 안 함: 입금·배송비 줄 등) */
@@ -78,9 +105,16 @@ export async function loadEquipment(supabase: Admin, lines: ItemLine[]) {
   for (let i = 0; i < ids.length; i += 200) {
     const { data } = await supabase
       .from("equipment")
-      .select("id, brand, category, name, price_cost, price_retail, price_instructor")
+      .select("id, brand, category, name, price_cost, price_retail, price_instructor, override_discount_rate")
       .in("id", ids.slice(i, i + 200));
-    for (const r of (data ?? []) as EquipmentRow[]) map.set(r.id, r);
+    for (const r of (data ?? []) as EquipmentRow[])
+      map.set(r.id, {
+        ...r,
+        price_cost: r.price_cost == null ? null : Number(r.price_cost),
+        price_retail: r.price_retail == null ? null : Number(r.price_retail),
+        price_instructor: r.price_instructor == null ? null : Number(r.price_instructor),
+        override_discount_rate: r.override_discount_rate == null ? null : Number(r.override_discount_rate),
+      });
   }
   return map;
 }
@@ -94,7 +128,7 @@ export async function loadItemPrices(supabase: Admin, ctx: ItemContext, ids: num
 }
 
 /** 줄의 품목 찾기·만들기 (연결표에 있으면 그것, 없으면 새 품목 + 연결) */
-export async function ensureItem(supabase: Admin, l: ItemLine, ctx: ItemContext, equipment: Map<string, EquipmentRow>) {
+export async function ensureItem(supabase: Admin, l: ItemLine, ctx: ItemContext, equipment: Map<string, EquipmentRow>, policies: DiscountPolicyMap) {
   const key = itemKey(l);
   if (!key) return null;
   const hit = ctx.keyMap.get(key);
@@ -105,7 +139,7 @@ export async function ensureItem(supabase: Admin, l: ItemLine, ctx: ItemContext,
     ? {
         name: itemNameFor(eq),
         group_id: ctx.equipmentGroup,
-        purchase_price: eq.price_cost ?? 0,
+        purchase_price: equipmentCost(eq, policies) ?? 0,
         sale_price: eq.price_instructor ?? 0,
         consumer_price: eq.price_retail ?? null,
       }

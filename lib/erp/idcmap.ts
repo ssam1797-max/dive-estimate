@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
 import { planPartner, type PartnerPlan, type PartnerRow } from "@/lib/erp/idcmap-plan";
-import { ensureItem, itemKey, itemNameFor, loadEquipment, loadItemContext, loadItemPrices, optionOf, textbookItemName } from "@/lib/erp/idcmap-items";
+import { ensureItem, equipmentCost, itemKey, itemNameFor, loadEquipment, loadItemContext, loadItemPrices, loadPolicies, optionOf, textbookItemName } from "@/lib/erp/idcmap-items";
 export { partnerNorm, planPartner, type PartnerPlan } from "@/lib/erp/idcmap-plan";
 
 /**
@@ -224,6 +224,7 @@ export async function importPending(mode: "manual" | "auto") {
     const itemCtx = await loadItemContext(supabase);
     const equipment = await loadEquipment(supabase, events.flatMap((e) => e.lines));
     await loadItemPrices(supabase, itemCtx, [...itemCtx.keyMap.values()]);
+    const policies = await loadPolicies();
 
     for (const e of events) {
       const legacy = `idcmap:${e.event_key}`;
@@ -247,16 +248,16 @@ export async function importPending(mode: "manual" | "auto") {
       const src = e.lines.length ? e.lines : [{ name: e.memo ?? "", qty: 1, unit_price: e.total, amount: e.total } as IdcmapLine];
       const lines = [];
       for (const [i, l] of src.entries()) {
-        const item = await ensureItem(supabase, l, itemCtx, equipment);
+        const item = await ensureItem(supabase, l, itemCtx, equipment, policies);
         if (item?.created) result.itemsCreated++;
         const qty = Number(l.qty) || 0;
         let unit = Number(l.unit_price) || 0;
         let amount = Number(l.amount) || 0;
         if (l.cost_unknown) {
-          // 매입 원가: 장비 원가 → 연결된 품목의 매입가 → 없으면 0 + '원가 확인 필요'
-          const eqCost = l.equipment_id ? equipment.get(l.equipment_id)?.price_cost : null;
+          // 매입 원가: 견적 프로그램 원가(예외 할인율 > 원가 입력값 > 브랜드 원가 할인율) → 연결된 품목의 매입가 → 없으면 0 + '원가 확인 필요'
+          const eqCost = l.equipment_id ? equipmentCost(equipment.get(l.equipment_id), policies) : null;
           const itemCost = item ? itemCtx.items.get(item.id)?.purchase_price : null;
-          const c = eqCost != null && Number(eqCost) > 0 ? Number(eqCost) : itemCost != null && itemCost > 0 ? itemCost : null;
+          const c = eqCost != null ? eqCost : itemCost != null && itemCost > 0 ? itemCost : null;
           if (c != null) {
             unit = Math.round(c);
             amount = Math.round(c) * qty;
