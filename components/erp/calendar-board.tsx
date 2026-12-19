@@ -275,7 +275,7 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
         <span className="text-xs text-muted-foreground">
           매출 {formatWon(total(["sale"]))} · 매입 {formatWon(total(["purchase"]))} · 입금 {formatWon(total(["receipt", "card_receipt"]))} · 출금 {formatWon(total(["payment"]))}
         </span>
-        <Link href={`/erp/vouchers/new?date=${day}`} className="ml-auto text-sm font-medium text-primary hover:underline">
+        <Link href={`/erp/vouchers/new?date=${day}&lock=date&back=${encodeURIComponent(backHref)}`} className="ml-auto text-sm font-medium text-primary hover:underline">
           + 이 날짜로 입력
         </Link>
       </div>
@@ -291,6 +291,14 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
               <div className="flex items-baseline gap-2 bg-muted/40 px-3 py-1.5 text-sm">
                 <span className="font-semibold">{g.partner || "(거래처 없음)"}</span>
                 <span className="text-xs text-muted-foreground">{g.list.length}건</span>
+                {g.partnerId != null && (
+                  <Link
+                    href={`/erp/vouchers/new?date=${day}&partner=${g.partnerId}&lock=date,partner&back=${encodeURIComponent(backHref)}`}
+                    className="ml-auto text-xs font-medium text-primary hover:underline"
+                  >
+                    + 이 거래처로 입력
+                  </Link>
+                )}
               </div>
               <ul className="divide-y">
                 {g.list.map((v) => (
@@ -412,10 +420,10 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
 
 /** 그날 전표를 거래처별로 (처음 나온 순서) */
 function groupByPartner(list: DayVoucher[]) {
-  const map = new Map<string, { key: string; partner: string; list: DayVoucher[] }>();
+  const map = new Map<string, { key: string; partner: string; partnerId: number | null; list: DayVoucher[] }>();
   for (const v of list) {
     const key = v.partnerId != null ? `p${v.partnerId}` : `n${v.partner}`;
-    const g = map.get(key) ?? { key, partner: v.partner, list: [] };
+    const g = map.get(key) ?? { key, partner: v.partner, partnerId: v.partnerId ?? null, list: [] };
     g.list.push(v);
     map.set(key, g);
   }
