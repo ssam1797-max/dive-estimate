@@ -127,6 +127,22 @@ export async function changeVouchersAction(
   }
 }
 
+/** 현황 날짜 목록에서 체크한 전표 여러 건 삭제 */
+export async function deleteVouchersAction(ids: number[]): Promise<ActionResult> {
+  try {
+    await guard();
+    if (!Array.isArray(ids) || ids.length === 0) throw new Error("지울 전표를 골라주세요.");
+    if (ids.length > 200) throw new Error("한 번에 200건까지 지울 수 있어요.");
+    const clean = [...new Set(ids.map(Number))];
+    if (clean.some((id) => !Number.isInteger(id) || id <= 0)) throw new Error("전표 번호가 올바르지 않습니다.");
+    for (const id of clean) await repo.deleteVoucher(id);
+    revalidatePath("/erp", "layout");
+    return { ok: true, id: clean.length };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 /** 현황 날짜 목록에서 단가만 바로 고치기 */
 export async function changeLinePricesAction(changes: { voucherId: number; lineNo: number; unitPrice: number }[]): Promise<ActionResult> {
   try {
