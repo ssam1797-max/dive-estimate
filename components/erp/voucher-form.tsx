@@ -16,7 +16,7 @@ import { CopyFromRecent, type CopiedLine } from "@/components/erp/copy-from-rece
 import { cn } from "@/lib/utils";
 import { convertEstimateAction, deleteVoucherAction, saveVoucherAction } from "@/lib/erp/actions";
 import { isLowStock, partnerDelta, salePriceFor, vatFor } from "@/lib/erp/compute";
-import { formatQty, formatWon } from "@/lib/erp/format";
+import { consumerDiscountText, formatQty, formatWon } from "@/lib/erp/format";
 import {
   ITEMIZED_KINDS,
   PARTNER_KIND_LABEL,
@@ -618,6 +618,12 @@ export function VoucherForm({
                         }}
                         className="w-28"
                       />
+                      {/* 소비자가 대비 할인율 (품목에 소비자가가 있을 때) */}
+                      {item && ITEMIZED_KINDS.includes(kind) && l.unit_price > 0 && (
+                        <div className="mt-1 w-28 text-[11px] leading-tight text-muted-foreground">
+                          {consumerDiscountText(item.consumer_price, l.unit_price) ?? "소비자가 없음"}
+                        </div>
+                      )}
                     </td>
                     <td className="px-2 py-2">
                       <NumInput

@@ -7,7 +7,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { changeLinePricesAction, changeVouchersAction } from "@/lib/erp/actions";
-import { formatWon } from "@/lib/erp/format";
+import { consumerDiscountText, formatWon } from "@/lib/erp/format";
 import { VOUCHER_KIND_LABEL, type VoucherKind } from "@/lib/erp/types";
 import { KindBadge } from "@/components/erp/kind-badge";
 
@@ -19,7 +19,7 @@ export type DayVoucher = {
   partner: string;
   partnerId?: number | null;
   /** 매출·매입·견적 전표의 줄 (목록에서 단가 바로 고치기) */
-  lines?: { lineNo: number; name: string; qty: number; unitPrice: number }[];
+  lines?: { lineNo: number; name: string; qty: number; unitPrice: number; consumerPrice?: number | null; hasItem?: boolean }[];
   summary: string;
   total: number;
 };
@@ -328,6 +328,11 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
                                 )}
                               />
                               <span className="w-24 text-right tabular-nums">= {formatWon(Math.round(l.qty * price))}</span>
+                              {l.hasItem && price > 0 && (
+                                <span className={cn("basis-full text-right text-[11px]", dirty ? "text-primary" : "text-muted-foreground")}>
+                                  {consumerDiscountText(l.consumerPrice, price) ?? "소비자가 없음"}
+                                </span>
+                              )}
                             </li>
                           );
                         })}

@@ -18,12 +18,20 @@ export default async function ErpHomePage({
   const itemNameById = new Map(data.items.map((i) => [i.id, i.name]));
   const linesBy = new Map<number, string[]>();
   // 날짜 목록에서 단가를 바로 고칠 수 있게 줄 정보도
-  const detailBy = new Map<number, { lineNo: number; name: string; qty: number; unitPrice: number }[]>();
+  const consumerById = new Map(data.items.map((i) => [i.id, i.consumer_price]));
+  const detailBy = new Map<number, { lineNo: number; name: string; qty: number; unitPrice: number; consumerPrice: number | null; hasItem: boolean }[]>();
   for (const l of [...data.lines].sort((a, b) => a.line_no - b.line_no)) {
     const item = l.item_id ? itemNameById.get(l.item_id) : null;
     const name = [item, l.description].filter(Boolean).join(" · ");
     const arr = detailBy.get(l.voucher_id) ?? [];
-    arr.push({ lineNo: l.line_no, name, qty: Number(l.qty), unitPrice: Number(l.unit_price) });
+    arr.push({
+      lineNo: l.line_no,
+      name,
+      qty: Number(l.qty),
+      unitPrice: Number(l.unit_price),
+      consumerPrice: l.item_id ? (consumerById.get(l.item_id) ?? null) : null,
+      hasItem: l.item_id != null,
+    });
     detailBy.set(l.voucher_id, arr);
   }
   for (const l of [...data.lines].sort((a, b) => a.line_no - b.line_no)) {
