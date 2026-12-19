@@ -31,15 +31,15 @@ export function formatDate(date: string): string {
 /**
  * 소비자가 대비 할인율 표시 (전표 단가 아래)
  *   소비자가 없음 → null, 단가 0 → null
- *   예: 소비자가 2,690,000 · 단가 1,345,000 → "소비자가 2,690,000원 대비 50% 할인"
+ *   예: 소비자가 2,690,000 · 단가 1,345,000 → "소비자가 2,690,000원 50%↓" (비싸면 ↑)
  */
 export function consumerDiscountText(consumerPrice: number | null | undefined, unitPrice: number): string | null {
   const c = Number(consumerPrice ?? 0);
   const p = Number(unitPrice ?? 0);
   if (!(c > 0) || !(p > 0)) return null;
   const pct = Math.round(((c - p) / c) * 1000) / 10; // 소수 첫째 자리
-  const base = `소비자가 ${c.toLocaleString("ko-KR")}원 대비`;
-  if (pct > 0) return `${base} ${pct}% 할인`;
-  if (pct < 0) return `${base} ${-pct}% 비쌈`;
-  return `${base} 같은 값`;
+  const base = `소비자가 ${c.toLocaleString("ko-KR")}원`;
+  if (pct > 0) return `${base} ${pct}%↓`;
+  if (pct < 0) return `${base} ${-pct}%↑`;
+  return `${base} 그대로`;
 }
