@@ -8,6 +8,7 @@ const TABS = [
   { href: "/erp", label: "현황" },
   { href: "/erp/vouchers", label: "전표" },
   { href: "/erp/partners", label: "거래처" },
+  { href: "/erp/reports/partner-ledger", label: "거래처원장" },
   { href: "/erp/items", label: "품목·재고" },
   { href: "/erp/reports/item-ledger", label: "품목원장" },
   { href: "/erp/reports", label: "보고서" },
@@ -24,7 +25,7 @@ export function ErpSubnav() {
     href === "/erp"
       ? pathname === "/erp"
       : href === "/erp/reports"
-        ? pathname.startsWith("/erp/reports") && !pathname.startsWith("/erp/reports/item-ledger")
+        ? pathname.startsWith("/erp/reports") && !pathname.startsWith("/erp/reports/item-ledger") && !pathname.startsWith("/erp/reports/partner-ledger")
         : pathname === href || pathname.startsWith(`${href}/`);
   return (
     <div className="flex flex-wrap items-center gap-2 py-4 print:hidden">
