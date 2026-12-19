@@ -4,6 +4,9 @@ import { IdcmapImportButton, IdcmapPartnerLink, IdcmapPartnerUnlink } from "@/co
 
 export const metadata = { title: "IDC맵 가져오기 · 장부" };
 
+/** 30분 안에 연결된 key ('방금 연결' 표시) */
+const isRecent = (at: string) => Date.now() - new Date(at).getTime() < 30 * 60 * 1000;
+
 /**
  * IDC맵 강사 주문 매입·매출 가져오기 (00035)
  * 미리보기(가져올 거래·새 거래처) → [IDC맵에서 가져오기]. 매월 1일 09:00 자동으로도 가져옴
@@ -51,7 +54,8 @@ export default async function IdcmapImportPage() {
               <h2 className="font-medium">아직 연결 안 된 거래처</h2>
               <p className="text-xs text-muted-foreground">
                 가져올 때 이렇게 돼요 — ① 연결된 거래처 ② 사업자번호가 같은 거래처 1곳 ③ 이름이 같은 거래처 1곳(공백·(주)·주식회사 무시) ④ 없으면 새 거래처.
-                다르게 하려면 기존 거래처를 골라 [연결]하거나 [새로 만들기]를 누르세요.
+                다르게 하려면 기존 거래처를 골라 [연결]하거나 [새로 만들기]를 누르세요. 연결하거나 만들면 이 목록에서 빠지고 아래 &apos;이미 연결된 IDC맵 거래처&apos;로 옮겨져요.
+                거래처 이름(예: 관리자 이메일)이 틀렸으면 여기가 아니라 IDC맵 매입·매출 기록의 [수정]에서 먼저 고쳐 주세요.
               </p>
               <ul className="divide-y">
                 {preview.unlinked.map((u) => (
@@ -71,6 +75,7 @@ export default async function IdcmapImportPage() {
                     </div>
                     <IdcmapPartnerLink
                       idcmapKey={u.key}
+                      name={u.name}
                       suggested={u.plan.action === "link" ? u.plan.partnerId : null}
                       partners={preview!.partners}
                       candidates={u.plan.action === "ambiguous" ? u.plan.candidates : undefined}
@@ -124,7 +129,7 @@ export default async function IdcmapImportPage() {
       )}
 
       {preview && preview.linkedKeys.length > 0 && (
-        <details className="rounded-lg border p-4">
+        <details className="rounded-lg border p-4" open={preview.linkedKeys.some((k) => isRecent(k.createdAt))}>
           <summary className="cursor-pointer font-medium">이미 연결된 IDC맵 거래처 {preview.linkedKeys.length}개</summary>
           <p className="mt-2 text-xs text-muted-foreground">
             IDC맵 거래처 key → 장부 거래처. 잘못 붙은 연결(예: 관리자 계정 user:… 가 다른 거래처에 붙음)은 [연결 해제]하면 다음 가져오기 때 다시 찾아요. 이미 쓴 전표는 그대로예요.
@@ -133,6 +138,7 @@ export default async function IdcmapImportPage() {
             {preview.linkedKeys.map((k) => (
               <li key={k.key} className="flex flex-wrap items-center gap-x-3 py-1.5">
                 <span className="font-medium">{k.partnerName}</span>
+                {isRecent(k.createdAt) && <span className="rounded bg-emerald-100 px-1.5 text-xs text-emerald-800">방금 연결</span>}
                 <span className="text-xs text-muted-foreground break-all">{k.key}</span>
                 <IdcmapPartnerUnlink idcmapKey={k.key} />
               </li>

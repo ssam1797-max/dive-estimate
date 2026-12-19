@@ -43,8 +43,11 @@ export function IdcmapPartnerLink({
   suggested,
   partners,
   candidates,
+  name,
 }: {
   idcmapKey: string;
+  /** IDC맵 쪽 거래처 이름 (새로 만들 때 이 이름) */
+  name: string;
   suggested: number | null;
   partners: { id: number; name: string; kind: string }[];
   /** 같은 이름 거래처 (여러 곳일 때 위에 먼저) */
@@ -87,7 +90,15 @@ export function IdcmapPartnerLink({
       <Button type="button" size="sm" variant="outline" disabled={pending || !value} onClick={() => run(() => linkIdcmapPartnerAction(idcmapKey, Number(value)))}>
         연결
       </Button>
-      <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => run(() => createIdcmapPartnerAction(idcmapKey))}>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        disabled={pending}
+        onClick={() => {
+          if (window.confirm(`'${name}' 이름으로 새 거래처를 만들고 연결할까요?\n(이름이 틀렸으면 취소하고 IDC맵 매입·매출 기록에서 먼저 고쳐 주세요)`)) run(() => createIdcmapPartnerAction(idcmapKey));
+        }}
+      >
         새로 만들기
       </Button>
       {error && <span className="text-xs text-destructive">{error}</span>}
