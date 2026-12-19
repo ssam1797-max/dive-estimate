@@ -103,7 +103,16 @@ export function partnersWithBalance(data: ErpData): PartnerWithBalance[] {
   });
 }
 
-export type ItemWithStock = Item & { stock: number | null; group_name: string | null };
+export type ItemWithStock = Item & {
+  stock: number | null;
+  group_name: string | null;
+  /** 마지막으로 전표에 쓴 시각(전표를 실제로 입력한 시각 기준, 없으면 null) */
+  last_used_at: string | null;
+  /** 매출 쪽(매출·견적) 전표에서 마지막으로 쓴 시각 */
+  last_sale_at: string | null;
+  /** 매입 전표에서 마지막으로 쓴 시각 */
+  last_purchase_at: string | null;
+};
 
 /**
  * 재고 부족: 재고관리 품목인데 현재고가 마이너스이거나, 적정재고를 정했고 그보다 적을 때.
@@ -127,10 +136,31 @@ export function itemsWithStock(data: ErpData): ItemWithStock[] {
     else if (k === "sale") net.set(l.item_id, (net.get(l.item_id) ?? 0) - q);
   }
   const groupName = new Map(data.groups.map((g) => [g.id, g.name]));
+  // 최근 사용: 전표 날짜(지난 날짜로도 입력 가능) 대신 실제로 입력한 시각(created_at) 기준
+  const usedAt = new Map(data.vouchers.map((v) => [v.id, v.created_at ?? `${v.voucher_date}T00:00:00Z`]));
+  const lastAny = new Map<number, string>();
+  const lastSale = new Map<number, string>();
+  const lastPurchase = new Map<number, string>();
+  const bump = (m: Map<number, string>, id: number, at: string) => {
+    const prev = m.get(id);
+    if (!prev || prev < at) m.set(id, at);
+  };
+  for (const l of data.lines) {
+    if (l.item_id == null) continue;
+    const at = usedAt.get(l.voucher_id);
+    if (!at) continue;
+    bump(lastAny, l.item_id, at);
+    const k = kindById.get(l.voucher_id);
+    if (k === "sale" || k === "estimate") bump(lastSale, l.item_id, at);
+    else if (k === "purchase") bump(lastPurchase, l.item_id, at);
+  }
   return data.items.map((i) => ({
     ...i,
     stock: i.track_stock ? Number(i.opening_stock || 0) + (net.get(i.id) ?? 0) : null,
     group_name: i.group_id != null ? (groupName.get(i.group_id) ?? null) : null,
+    last_used_at: lastAny.get(i.id) ?? null,
+    last_sale_at: lastSale.get(i.id) ?? null,
+    last_purchase_at: lastPurchase.get(i.id) ?? null,
   }));
 }
 

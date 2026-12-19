@@ -15,7 +15,7 @@ import { EMPTY_ITEM, ItemForm } from "@/components/erp/item-manager";
 import { PartnerForm } from "@/components/erp/partner-form";
 import { CopyFromRecent, type CopiedLine } from "@/components/erp/copy-from-recent";
 import { cn } from "@/lib/utils";
-import { convertEstimateAction, deleteVoucherAction, saveVoucherAction } from "@/lib/erp/actions";
+import { addItemAliasAction, convertEstimateAction, deleteVoucherAction, saveVoucherAction } from "@/lib/erp/actions";
 import { isLowStock, partnerDelta, salePriceFor, vatFor } from "@/lib/erp/compute";
 import { consumerDiscountText, formatQty, formatWon } from "@/lib/erp/format";
 import {
@@ -122,10 +122,16 @@ export function VoucherForm({
 
   // 전표 입력 중 새로 등록한 품목(서버 새로고침 전에도 바로 고를 수 있게)
   const [extraItems, setExtraItems] = React.useState<ItemWithStock[]>([]);
+  // 이 화면에서 방금 추가한 별칭(서버 새로고침 전에도 바로 검색되게)
+  const [extraAliases, setExtraAliases] = React.useState<Record<number, string[]>>({});
+  // 저장 전이라도 이 전표에서 방금 고른 품목은 '최근 사용' 맨 위로
+  const [pickedAt, setPickedAt] = React.useState<Record<number, string>>({});
   const items = React.useMemo(() => {
     const ids = new Set(itemsProp.map((i) => i.id));
-    return [...itemsProp, ...extraItems.filter((i) => !ids.has(i.id))];
-  }, [itemsProp, extraItems]);
+    return [...itemsProp, ...extraItems.filter((i) => !ids.has(i.id))].map((i) =>
+      extraAliases[i.id] ? { ...i, aliases: [...(i.aliases ?? []), ...extraAliases[i.id]] } : i
+    );
+  }, [itemsProp, extraItems, extraAliases]);
   const [newItem, setNewItem] = React.useState<{ lineKey: number; name: string } | null>(null);
 
   const itemized = ITEMIZED_KINDS.includes(kind);
@@ -169,25 +175,65 @@ export function VoucherForm({
     .filter((p) => p.kind === "card")
     .sort(byRecentUse)
     .map((p) => partnerOption(p));
-  const itemOptions = React.useMemo(
-    () =>
-      items
-        .filter((i) => i.active)
-        .sort((a, b) => a.name.localeCompare(b.name, "ko"))
-        .map((i) => ({
-          value: String(i.id),
-          label: i.name,
-          description: [
-            i.spec,
-            i.group_name,
-            i.track_stock ? `재고 ${formatQty(i.stock)}${isLowStock(i) ? " (부족)" : ""}` : null,
-          ]
-            .filter(Boolean)
-            .join(" · "),
-          danger: isLowStock(i),
-        })),
-    [items]
-  );
+  // 품목 드롭다운: 맨 위 "최근 사용"(최대 8개 — 지금 전표 종류에서 쓴 것 먼저), 그 아래 전체 품목(이름순)
+  const itemOptions = React.useMemo(() => {
+    const side: "sale" | "purchase" | null = kind === "purchase" ? "purchase" : kind === "sale" || kind === "estimate" ? "sale" : null;
+    const sideAt = (i: ItemWithStock) =>
+      pickedAt[i.id] ?? (side === "purchase" ? i.last_purchase_at : side === "sale" ? i.last_sale_at : i.last_used_at);
+    const anyAt = (i: ItemWithStock) => pickedAt[i.id] ?? i.last_used_at;
+    const active = items.filter((i) => i.active);
+    // 최근 사용 순: 같은 종류에서 쓴 시각 → 아무 종류에서나 쓴 시각
+    const byRecent = active
+      .filter((i) => anyAt(i))
+      .sort((a, b) => {
+        const sa = sideAt(a) ?? "";
+        const sb = sideAt(b) ?? "";
+        if (sa !== sb) return sa < sb ? 1 : -1;
+        const aa = anyAt(a) ?? "";
+        const ab = anyAt(b) ?? "";
+        return aa === ab ? a.name.localeCompare(b.name, "ko") : aa < ab ? 1 : -1;
+      });
+    const rankOf = new Map(byRecent.map((i, n) => [i.id, n]));
+    const recent = byRecent.slice(0, 8);
+    const recentIds = new Set(recent.map((i) => i.id));
+    const rest = active.filter((i) => !recentIds.has(i.id)).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    const toOption = (i: ItemWithStock, group: string) => {
+      const at = anyAt(i);
+      return {
+        value: String(i.id),
+        label: i.name,
+        description: [
+          i.spec,
+          i.group_name,
+          i.track_stock ? `재고 ${formatQty(i.stock)}${isLowStock(i) ? " (부족)" : ""}` : null,
+          at ? `${usedDateText(at)} 사용` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        keywords: i.sku ?? undefined,
+        aliases: i.aliases ?? [],
+        danger: isLowStock(i),
+        group,
+        // 검색 결과에서 일치 정도가 같으면 최근에 쓴 것부터
+        rank: rankOf.get(i.id),
+      };
+    };
+    return [
+      ...recent.map((i) => toOption(i, "최근 사용")),
+      ...rest.map((i) => toOption(i, recent.length ? "전체 품목" : "")),
+    ];
+  }, [items, kind, pickedAt]);
+
+  /** 비슷한 품목을 골랐을 때: 그 품목으로 넣고, 원하면 입력한 이름을 별칭으로 저장 */
+  const pickSimilarItem = (key: number, idStr: string, typed: string, addAlias: boolean) => {
+    pickItem(key, idStr);
+    if (!addAlias) return;
+    const id = Number(idStr);
+    setExtraAliases((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), typed] }));
+    void addItemAliasAction(id, typed).then((r) => {
+      if (!r.ok) setError(`별칭 저장 실패: ${r.error}`);
+    });
+  };
 
   const updateLine = (key: number, patch: Partial<Line>) => {
     setLines((prev) =>
@@ -213,6 +259,7 @@ export function VoucherForm({
   };
 
   const applyItem = (key: number, item: ItemWithStock) => {
+    setPickedAt((prev) => ({ ...prev, [item.id]: new Date().toISOString() }));
     const price = unitPriceFor(item, kind, partner);
     setLines((prev) => {
       const next = prev.map((l) => {
@@ -569,6 +616,7 @@ export function VoucherForm({
                         searchPlaceholder="품목 검색 (초성 가능)"
                         onCreateNew={(name) => setNewItem({ lineKey: l.key, name })}
                         createPrompt="새로운 품목입니다. 품목을 등록할까요?"
+                        onPickSimilar={(v, typed, addAlias) => pickSimilarItem(l.key, v, typed, addAlias)}
                       />
                       {/* 값이 들어 있으면 placeholder 가 사라져 무슨 칸인지 몰라서, 이름표를 늘 붙여 둔다 */}
                       <label className="mt-1 flex items-center gap-1.5">
@@ -827,6 +875,9 @@ export function VoucherForm({
                   legacy_code: null,
                   stock: saved.track_stock ? saved.opening_stock : null,
                   group_name: groups.find((g) => g.id === saved.group_id)?.name ?? null,
+                  last_used_at: null,
+                  last_sale_at: null,
+                  last_purchase_at: null,
                 };
                 setExtraItems((prev) => [...prev, created]);
                 applyItem(newItem.lineKey, created);
@@ -941,6 +992,14 @@ export type { Partner };
 
 /** 거래처 선택 목록: 회사명·대표자명·담당자명(·전화)으로 찾을 수 있게 */
 /** 최근에 거래한 거래처가 위로 (거래 없는 곳은 아래에 가나다순) */
+/** 최근 사용 표시: 입력 시각(ISO)을 한국 날짜 MM/DD 로 */
+function usedDateText(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const kst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+  return `${String(kst.getUTCMonth() + 1).padStart(2, "0")}/${String(kst.getUTCDate()).padStart(2, "0")}`;
+}
+
 function byRecentUse(a: PartnerWithBalance, b: PartnerWithBalance) {
   const da = a.last_date ?? "";
   const db = b.last_date ?? "";
