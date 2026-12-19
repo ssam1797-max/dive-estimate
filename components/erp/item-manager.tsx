@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { actionErrorText } from "@/lib/erp/action-error";
+import { linkIdcmapItemAction, searchEquipmentAction } from "@/lib/erp/idcmap-actions";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -170,6 +171,25 @@ export function ItemForm({
   const [error, setError] = React.useState<string | null>(null);
   const set = <K extends keyof ItemInput>(k: K, v: ItemInput[K]) => setF((p) => ({ ...p, [k]: v }));
   const num = (s: string) => Number(s.replace(/,/g, "")) || 0;
+  // 견적 프로그램 장비 목록에서 소비자가 찾기 → 고르면 소비가 채움 + 저장할 때 그 장비와 연결(IDC맵 주문도 이 품목으로)
+  const [eqQ, setEqQ] = React.useState("");
+  const [eqRows, setEqRows] = React.useState<{ id: string; label: string; category: string | null; price_retail: number | null }[] | null>(null);
+  const [eqPicked, setEqPicked] = React.useState<{ id: string; label: string } | null>(null);
+  const [eqBusy, setEqBusy] = React.useState(false);
+  const [eqError, setEqError] = React.useState<string | null>(null);
+  const findEquipment = async () => {
+    setEqBusy(true);
+    setEqError(null);
+    try {
+      const r = await searchEquipmentAction(eqQ);
+      if (!r.ok) setEqError(r.error);
+      setEqRows(r.rows);
+    } catch (e) {
+      setEqError(actionErrorText(e, "찾기"));
+    } finally {
+      setEqBusy(false);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -178,6 +198,10 @@ export function ItemForm({
     try {
       const res = await saveItemAction(f);
       if (!res.ok) return setError(res.error);
+      if (eqPicked) {
+        const r2 = await linkIdcmapItemAction(`equipment:${eqPicked.id}`, res.id);
+        if (!r2.ok) return setError(`품목은 저장됐지만 장비 연결은 실패했어요: ${r2.error}`);
+      }
       router.refresh();
       onDone(res.id, f);
     } catch (e) {
@@ -225,6 +249,54 @@ export function ItemForm({
           className="text-right text-base tabular-nums sm:text-sm"
         />
       </label>
+      <div className="flex flex-col gap-2 rounded-md border border-dashed p-3 text-sm sm:col-span-2">
+        <span className="font-medium">견적 프로그램 장비 목록에서 소비자가 찾기</span>
+        <div className="flex gap-2">
+          <Input
+            value={eqQ}
+            onChange={(e) => setEqQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                findEquipment();
+              }
+            }}
+            placeholder="예: 홀리스 SPG, 아토믹 T3"
+            className="text-base sm:text-sm"
+          />
+          <Button type="button" variant="outline" disabled={eqBusy || !eqQ.trim()} onClick={findEquipment}>
+            {eqBusy ? "찾는 중…" : "찾기"}
+          </Button>
+        </div>
+        {eqError && <span className="text-xs text-destructive">{eqError}</span>}
+        {eqRows && eqRows.length === 0 && <span className="text-xs text-muted-foreground">찾는 장비가 없어요. 단어를 줄여 보세요(예: 브랜드 + 모델 하나).</span>}
+        {eqRows && eqRows.length > 0 && (
+          <ul className="max-h-48 divide-y overflow-y-auto rounded border">
+            {eqRows.map((r) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  className={cn("flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left hover:bg-accent", eqPicked?.id === r.id && "bg-primary/10")}
+                  onClick={() => {
+                    setEqPicked({ id: r.id, label: r.label });
+                    if (r.price_retail) set("consumer_price", r.price_retail);
+                  }}
+                >
+                  <span className="min-w-0 truncate">
+                    {r.label} <span className="text-xs text-muted-foreground">{r.category}</span>
+                  </span>
+                  <span className="shrink-0 tabular-nums">{r.price_retail ? `${r.price_retail.toLocaleString("ko-KR")}원` : "정가 없음"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {eqPicked && (
+          <span className="text-xs text-emerald-700 dark:text-emerald-400">
+            {eqPicked.label} 정가로 소비가를 채웠어요. 저장하면 이 장비와 연결돼서, IDC맵 주문도 이 품목으로 들어와요.
+          </span>
+        )}
+      </div>
       <fieldset className="grid grid-cols-3 gap-2 rounded-md border p-3 sm:col-span-2">
         <legend className="px-1 text-sm font-medium">판매가 (거래처 단가 등급별)</legend>
         <label className="flex flex-col gap-1 text-sm">

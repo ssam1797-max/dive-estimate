@@ -94,6 +94,7 @@ export async function loadItemContext(supabase: Admin) {
     equipmentGroup: group("스쿠버장비") as number | null,
     textbookGroup: group("교재") as number | null,
     items: new Map<number, ItemRow>(),
+    consumerFilled: new Set<number>(),
   };
 }
 export type ItemContext = Awaited<ReturnType<typeof loadItemContext>>;
@@ -132,7 +133,15 @@ export async function ensureItem(supabase: Admin, l: ItemLine, ctx: ItemContext,
   const key = itemKey(l);
   if (!key) return null;
   const hit = ctx.keyMap.get(key);
-  if (hit != null) return { id: hit, created: false };
+  if (hit != null) {
+    // 연결된 기존 품목에 소비자가가 비어 있으면 장비 정가로 채움 (한 번만)
+    const eqHit = l.equipment_id ? equipment.get(l.equipment_id) : undefined;
+    if (eqHit?.price_retail && !ctx.consumerFilled.has(hit)) {
+      ctx.consumerFilled.add(hit);
+      await supabase.from("acct_items").update({ consumer_price: eqHit.price_retail }).eq("id", hit).is("consumer_price", null);
+    }
+    return { id: hit, created: false };
+  }
 
   const eq = l.equipment_id ? equipment.get(l.equipment_id) : undefined;
   const row = eq
@@ -175,6 +184,35 @@ export async function linkItem(idcmapKey: string, itemId: number | null) {
   }
   const { error } = await supabase.from("acct_item_idcmap_keys").upsert({ idcmap_key: idcmapKey, item_id: itemId }, { onConflict: "idcmap_key" });
   if (error) throw new Error(`품목 연결 실패: ${error.message}`);
+  // 장비에 연결하면, 품목 소비자가가 비어 있을 때 장비 정가로 채움
+  const eqId = /^equipment:([0-9a-f-]{36})$/.exec(idcmapKey)?.[1];
+  if (eqId) {
+    const { data: eq } = await supabase.from("equipment").select("price_retail").eq("id", eqId).maybeSingle();
+    const retail = Number(eq?.price_retail ?? 0);
+    if (retail > 0) await supabase.from("acct_items").update({ consumer_price: retail }).eq("id", itemId).is("consumer_price", null);
+  }
+}
+
+/** 견적 프로그램 장비 목록에서 찾기 (품목 화면 '장비 목록에서 소비자가 찾기') — 단어마다 브랜드·이름에 들어 있는 것 */
+export async function searchEquipment(q: string) {
+  const words = q
+    .replace(/[,()%*\\]/g, " ")
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+  if (!words.length) return [];
+  const supabase = await createAdminClient();
+  let query = supabase.from("equipment").select("id, brand, category, name, price_retail").order("brand").limit(20);
+  for (const w of words) query = query.or(`brand.ilike.%${w}%,name.ilike.%${w}%`);
+  const { data, error } = await query;
+  if (error) throw new Error(`장비 찾기 실패: ${error.message}`);
+  return ((data ?? []) as { id: string; brand: string | null; category: string | null; name: string; price_retail: number | null }[]).map((r) => ({
+    id: r.id,
+    label: [r.brand, r.name].filter(Boolean).join(" "),
+    category: r.category,
+    price_retail: r.price_retail == null ? null : Number(r.price_retail),
+  }));
 }
 
 /**

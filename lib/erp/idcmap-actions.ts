@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getIsAdmin } from "@/lib/auth/admin-session";
 import { createPartnerForKey, importPending, linkPartner } from "@/lib/erp/idcmap";
-import { linkItem } from "@/lib/erp/idcmap-items";
+import { linkItem, searchEquipment } from "@/lib/erp/idcmap-items";
 
 /** [IDC맵에서 가져오기] */
 export async function importIdcmapAction() {
@@ -52,5 +52,15 @@ export async function linkIdcmapItemAction(idcmapKey: string, itemId: number | n
     return { ok: true, error: null };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** 품목 화면: 견적 프로그램 장비 목록에서 찾기 */
+export async function searchEquipmentAction(q: string) {
+  if (!(await getIsAdmin())) return { ok: false, error: "관리자 모드에서만 사용할 수 있습니다.", rows: [] };
+  try {
+    return { ok: true, error: null, rows: await searchEquipment(String(q ?? "").slice(0, 80)) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e), rows: [] };
   }
 }
