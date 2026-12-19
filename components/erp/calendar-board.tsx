@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { actionErrorText } from "@/lib/erp/action-error";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -201,8 +202,8 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
       setMsg({ ok: true, text: `${res.id}건을 ${label}(으)로 바꿨어요.` });
       setPicked(new Set());
       router.refresh();
-    } catch {
-      setMsg({ ok: false, text: "연결이 끊겼어요. 잠시 후 다시 시도해주세요." });
+    } catch (e) {
+      setMsg({ ok: false, text: actionErrorText(e, "변경") });
     } finally {
       setBusy(false);
     }
@@ -233,8 +234,8 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
       setPriceMsg({ ok: true, text: `단가 ${res.id}줄을 저장했어요.` });
       setPrices(new Map());
       router.refresh();
-    } catch {
-      setPriceMsg({ ok: false, text: "연결이 끊겼어요. 잠시 후 다시 시도해주세요." });
+    } catch (e) {
+      setPriceMsg({ ok: false, text: actionErrorText(e, "저장") });
     } finally {
       setPriceBusy(false);
     }

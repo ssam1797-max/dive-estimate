@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { actionErrorText } from "@/lib/erp/action-error";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
@@ -372,8 +373,8 @@ export function VoucherForm({
         router.push(`/erp/vouchers/new?kind=${kind}&date=${date}&saved=${res.id}`);
       }
       router.refresh();
-    } catch {
-      setError("저장 중 연결이 끊겼어요. 잠시 후 다시 시도해주세요.");
+    } catch (e) {
+      setError(actionErrorText(e, "저장"));
     } finally {
       setSaving(false);
     }
@@ -388,8 +389,8 @@ export function VoucherForm({
       if (!res.ok) return setError(res.error);
       router.push(`/erp/vouchers/${res.id}?converted=1`);
       router.refresh();
-    } catch {
-      setError("전환 중 연결이 끊겼어요. 잠시 후 다시 시도해주세요.");
+    } catch (e) {
+      setError(actionErrorText(e, "전환"));
     } finally {
       setSaving(false);
     }
@@ -402,8 +403,8 @@ export function VoucherForm({
       if (!res.ok) return setError(res.error);
       router.push(backHref ?? "/erp/vouchers");
       router.refresh();
-    } catch {
-      setError("삭제 중 연결이 끊겼어요. 잠시 후 다시 시도해주세요.");
+    } catch (e) {
+      setError(actionErrorText(e, "삭제"));
     }
   };
 

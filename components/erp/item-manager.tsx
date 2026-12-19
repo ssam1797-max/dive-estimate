@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { actionErrorText } from "@/lib/erp/action-error";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -179,8 +180,8 @@ export function ItemForm({
       if (!res.ok) return setError(res.error);
       router.refresh();
       onDone(res.id, f);
-    } catch {
-      setError("저장 중 연결이 끊겼어요. 잠시 후 다시 시도해주세요.");
+    } catch (e) {
+      setError(actionErrorText(e, "저장"));
     } finally {
       setSaving(false);
     }
