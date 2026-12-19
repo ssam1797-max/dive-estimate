@@ -6,8 +6,10 @@ import { getNextEstimateNumber } from "@/lib/db/estimate-repo";
 /**
  * IDC맵(idcmap.kr) 강사 장비 주문 → 견적서 보관함 (DB 00036 · IDC맵 0091 pro_estimate_feed)
  *
- * - IDC맵 주문 1건(장비 줄만) = 견적서 1장. 상태 '승인됨', 가격 등급 '공급가'(CENTER, 2026-12-17 대표님 결정)
- *   단가 = 강사가 주문할 때 낸 값(공급가 스냅샷). 샵가·원가는 지금 장비 값으로 채움(관리자만 봄)
+ * - IDC맵 주문 1건(장비 줄만) = 견적서 1장. 상태 '승인됨'
+ *   가격 등급 = 주문의 price_tier (IDC맵 0094, 2026-12-19 대표님 결정): 'shop' = 샵가(INSTRUCTOR, 일반 강사),
+ *   'supply' 또는 없음(예전 주문) = 공급가(CENTER, 스텝강사·샵·리조트·코스디렉터)
+ *   단가 = 강사가 주문할 때 낸 값(그 등급 가격 스냅샷). 나머지 등급 값·원가는 지금 장비 값으로 채움(관리자만 봄)
  * - 공급자 = 기본 공급자(idcmap_estimate_settings, 처음 값 씨유(SEAU)), 공급받는자 = 주문한 강사
  *   (profiles.idcmap_key 로 연결 — 처음이면 새로 만듦). 둘 다 수정 화면에서 바꿀 수 있음
  * - 받는사람(발주 배송지) = IDC맵 장비 택배 주소 → [발주 복사]에 그대로
@@ -38,6 +40,8 @@ export type IdcmapOrder = {
   buyer_name: string;
   buyer_info: { email?: string; phone?: string } | null;
   memo: string | null;
+  /** IDC맵 0094: 'shop' = 샵가로 주문, 'supply' = 공급가로 주문 (예전 주문은 없음 → 공급가) */
+  price_tier?: "shop" | "supply" | null;
   ship: { name: string | null; phone: string | null; address: string | null; memo: string | null } | null;
   lines: IdcmapOrderLine[] | null;
 };
@@ -82,19 +86,21 @@ async function createEstimateFor(supabase: Admin, o: IdcmapOrder, providerId: st
 
   // 지금 장비 마스터 (종류·공급가·원가). 지워진 장비는 연결 없이 이름만
   const ids = [...new Set(lines.map((l) => l.equipment_id).filter((v): v is string => Boolean(v)))];
-  const master = new Map<string, { category: string; price_instructor: number | null; price_cost: number | null }>();
+  const master = new Map<string, { category: string; price_instructor: number | null; price_center: number | null; price_cost: number | null }>();
   if (ids.length) {
-    const { data, error } = await supabase.from("equipment").select("id, category, price_instructor, price_cost").in("id", ids);
+    const { data, error } = await supabase.from("equipment").select("id, category, price_instructor, price_center, price_cost").in("id", ids);
     if (error) throw new Error(`장비 조회 실패: ${error.message}`);
     for (const e of data ?? []) {
       master.set(e.id as string, {
         category: (e.category as string) ?? "",
         price_instructor: e.price_instructor == null ? null : Number(e.price_instructor),
+        price_center: e.price_center == null ? null : Number(e.price_center),
         price_cost: e.price_cost == null ? null : Number(e.price_cost),
       });
     }
   }
 
+  const tier = o.price_tier === "shop" ? "INSTRUCTOR" : "CENTER";
   const items = lines.map((l) => {
     const m = l.equipment_id ? master.get(l.equipment_id) : undefined;
     return {
@@ -108,8 +114,9 @@ async function createEstimateFor(supabase: Admin, o: IdcmapOrder, providerId: st
       unit_price: l.unit_price,
       item_remarks: l.note?.trim() || null,
       price_retail: l.price_retail,
-      price_instructor: m?.price_instructor ?? null,
-      price_center: l.unit_price,
+      // 주문한 등급의 칸 = 주문 단가, 다른 등급 칸 = 지금 장비 값
+      price_instructor: tier === "INSTRUCTOR" ? l.unit_price : (m?.price_instructor ?? null),
+      price_center: tier === "CENTER" ? l.unit_price : (m?.price_center ?? null),
       price_cost: m?.price_cost ?? null,
     };
   });
@@ -128,7 +135,7 @@ async function createEstimateFor(supabase: Admin, o: IdcmapOrder, providerId: st
       p_receiver_id: receiverId,
       p_remarks: remarks,
       p_template_name: null,
-      p_price_tier: "CENTER",
+      p_price_tier: tier,
       p_items: items,
     });
     if (!error) estimateId = data as string;
