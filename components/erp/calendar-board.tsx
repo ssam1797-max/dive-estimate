@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { changeVouchersAction } from "@/lib/erp/actions";
+import { changeLinePricesAction, changeVouchersAction } from "@/lib/erp/actions";
 import { formatWon } from "@/lib/erp/format";
 import { VOUCHER_KIND_LABEL, type VoucherKind } from "@/lib/erp/types";
 import { KindBadge } from "@/components/erp/kind-badge";
@@ -18,6 +18,8 @@ export type DayVoucher = {
   kind: VoucherKind;
   partner: string;
   partnerId?: number | null;
+  /** 매출·매입·견적 전표의 줄 (목록에서 단가 바로 고치기) */
+  lines?: { lineNo: number; name: string; qty: number; unitPrice: number }[];
   summary: string;
   total: number;
 };
@@ -166,6 +168,10 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
   const [newDate, setNewDate] = React.useState(day ?? "");
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<{ ok: boolean; text: string } | null>(null);
+  // 단가 바로 고치기: `${전표id}:${줄번호}` → 새 단가
+  const [prices, setPrices] = React.useState<Map<string, number>>(new Map());
+  const [priceBusy, setPriceBusy] = React.useState(false);
+  const [priceMsg, setPriceMsg] = React.useState<{ ok: boolean; text: string } | null>(null);
 
   if (!day) {
     return (
@@ -202,6 +208,54 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
     }
   };
 
+  const changed = [...prices.entries()].filter(([k, p]) => {
+    const [vid, no] = k.split(":").map(Number);
+    return list.find((v) => v.id === vid)?.lines?.find((l) => l.lineNo === no)?.unitPrice !== p;
+  });
+  const setPrice = (vid: number, no: number, raw: string) =>
+    setPrices((prev) => {
+      const next = new Map(prev);
+      const digits = raw.replace(/[^0-9]/g, "");
+      next.set(`${vid}:${no}`, digits ? Number(digits) : 0);
+      return next;
+    });
+  const savePrices = async () => {
+    setPriceBusy(true);
+    setPriceMsg(null);
+    try {
+      const res = await changeLinePricesAction(
+        changed.map(([k, unitPrice]) => {
+          const [voucherId, lineNo] = k.split(":").map(Number);
+          return { voucherId, lineNo, unitPrice };
+        }),
+      );
+      if (!res.ok) return setPriceMsg({ ok: false, text: res.error });
+      setPriceMsg({ ok: true, text: `단가 ${res.id}줄을 저장했어요.` });
+      setPrices(new Map());
+      router.refresh();
+    } catch {
+      setPriceMsg({ ok: false, text: "연결이 끊겼어요. 잠시 후 다시 시도해주세요." });
+    } finally {
+      setPriceBusy(false);
+    }
+  };
+  const priceBar = (changed.length > 0 || priceMsg) && (
+    <div className="flex flex-wrap items-center gap-2 border-b bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950/30">
+      {changed.length > 0 && (
+        <>
+          <span>단가 {changed.length}줄 바뀜</span>
+          <Button size="sm" disabled={priceBusy} onClick={savePrices}>
+            {priceBusy ? "저장 중…" : "단가 저장"}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={priceBusy} onClick={() => setPrices(new Map())}>
+            되돌리기
+          </Button>
+        </>
+      )}
+      {priceMsg && <span className={priceMsg.ok ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}>{priceMsg.text}</span>}
+    </div>
+  );
+
   const [, mm, dd] = day.split("-");
   const backHref = `/erp?month=${month}&day=${day}`;
   const total = (k: VoucherKind[]) => list.filter((v) => k.includes(v.kind)).reduce((s, v) => s + v.total, 0);
@@ -212,7 +266,9 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
         <h2 className="text-lg font-semibold">
           {Number(mm)}월 {Number(dd)}일 거래 {list.length}건
         </h2>
-        <span className="w-full text-xs text-muted-foreground">거래를 누르면 전표 전체가 열려요. 고치고 [저장]하면 이 목록으로 돌아와요.</span>
+        <span className="w-full text-xs text-muted-foreground">
+          단가는 여기서 바로 고치고 [단가 저장]을 누르세요(금액 = 수량 × 단가). 품목·수량 등 다른 것은 거래를 눌러 전표를 열어 고치면 저장 뒤 이 목록으로 돌아와요.
+        </span>
         <span className="text-xs text-muted-foreground">
           매출 {formatWon(total(["sale"]))} · 매입 {formatWon(total(["purchase"]))} · 입금 {formatWon(total(["receipt", "card_receipt"]))} · 출금 {formatWon(total(["payment"]))}
         </span>
@@ -221,6 +277,7 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
         </Link>
       </div>
 
+      {priceBar}
       {list.length === 0 ? (
         <p className="p-6 text-center text-sm text-muted-foreground">이 날은 거래가 없어요.</p>
       ) : (
@@ -234,7 +291,7 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
               </div>
               <ul className="divide-y">
                 {g.list.map((v) => (
-                  <li key={v.id} className={cn("flex items-center gap-2 py-2 pl-5 pr-3", picked.has(v.id) && "bg-accent/60", savedId === v.id && "bg-emerald-50 dark:bg-emerald-950/40")}>
+                  <li key={v.id} className={cn("flex flex-wrap items-center gap-2 py-2 pl-5 pr-3", picked.has(v.id) && "bg-accent/60", savedId === v.id && "bg-emerald-50 dark:bg-emerald-950/40")}>
                     <input
                       type="checkbox"
                       className="size-4 shrink-0"
@@ -248,6 +305,34 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
                       {savedId === v.id && <span className="shrink-0 text-xs text-emerald-700 dark:text-emerald-400">저장됨</span>}
                     </Link>
                     <span className="shrink-0 text-sm tabular-nums">{formatWon(v.total)}</span>
+                    {v.lines && v.lines.length > 0 && (
+                      <ul className="basis-full space-y-1 pl-6 pt-1">
+                        {v.lines.map((l) => {
+                          const key = `${v.id}:${l.lineNo}`;
+                          const price = prices.get(key) ?? l.unitPrice;
+                          const dirty = prices.has(key) && price !== l.unitPrice;
+                          return (
+                            <li key={key} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                              <span className="min-w-0 flex-1 truncate text-muted-foreground">{l.name || "(품목 없음)"}</span>
+                              <span className="tabular-nums text-muted-foreground">{l.qty} ×</span>
+                              <input
+                                inputMode="numeric"
+                                value={price ? price.toLocaleString("ko-KR") : ""}
+                                placeholder="0"
+                                onChange={(e) => setPrice(v.id, l.lineNo, e.target.value)}
+                                aria-label={`${l.name} 단가`}
+                                className={cn(
+                                  "h-7 w-28 rounded border bg-background px-2 text-right text-base tabular-nums sm:text-xs",
+                                  !price && "border-amber-400 bg-amber-50 dark:bg-amber-950/30",
+                                  dirty && "border-primary ring-1 ring-primary",
+                                )}
+                              />
+                              <span className="w-24 text-right tabular-nums">= {formatWon(Math.round(l.qty * price))}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>

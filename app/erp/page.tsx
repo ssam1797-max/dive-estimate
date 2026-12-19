@@ -17,6 +17,15 @@ export default async function ErpHomePage({
   const selectedDay = /^\d{4}-\d{2}-\d{2}$/.test(sp.day ?? "") ? sp.day! : sp.month ? null : today;
   const itemNameById = new Map(data.items.map((i) => [i.id, i.name]));
   const linesBy = new Map<number, string[]>();
+  // 날짜 목록에서 단가를 바로 고칠 수 있게 줄 정보도
+  const detailBy = new Map<number, { lineNo: number; name: string; qty: number; unitPrice: number }[]>();
+  for (const l of [...data.lines].sort((a, b) => a.line_no - b.line_no)) {
+    const item = l.item_id ? itemNameById.get(l.item_id) : null;
+    const name = [item, l.description].filter(Boolean).join(" · ");
+    const arr = detailBy.get(l.voucher_id) ?? [];
+    arr.push({ lineNo: l.line_no, name, qty: Number(l.qty), unitPrice: Number(l.unit_price) });
+    detailBy.set(l.voucher_id, arr);
+  }
   for (const l of [...data.lines].sort((a, b) => a.line_no - b.line_no)) {
     const n = (l.item_id ? itemNameById.get(l.item_id) : null) ?? l.description ?? "";
     if (!n.trim()) continue;
@@ -50,6 +59,7 @@ export default async function ErpHomePage({
         kind: v.kind,
         partner: v.partner_id ? (partnerName.get(v.partner_id) ?? "") : "",
         partnerId: v.partner_id,
+        lines: v.kind === "sale" || v.kind === "purchase" || v.kind === "estimate" ? (detailBy.get(v.id) ?? []) : [],
         summary: names.length > 1 ? `${names[0]} 외 ${names.length - 1}건` : (names[0] ?? v.memo ?? ""),
         total: v.total,
       };

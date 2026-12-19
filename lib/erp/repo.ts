@@ -2,7 +2,7 @@ import "server-only";
 import { readFileSync } from "fs";
 import { isMockMode } from "@/lib/db/is-mock";
 import { createAdminClient } from "@/lib/supabase/server";
-import { nextVoucherNo } from "@/lib/erp/compute";
+import { nextVoucherNo, vatFor } from "@/lib/erp/compute";
 import { buildSampleData } from "@/lib/erp/sample-data";
 import type {
   ErpData,
@@ -327,4 +327,46 @@ export async function changeVouchers(
     });
   }
   return targets.length;
+}
+
+/**
+ * 현황 날짜 목록에서 단가만 바로 고치기: 줄마다 단가 → 금액 = 수량 × 단가, 부가세는 품목 과세 구분대로
+ * 바꾼 뒤 그 전표에 단가 0원 줄이 없으면 IDC맵 메모의 '원가 확인 필요'도 지움
+ */
+export async function changeLinePrices(changes: { voucherId: number; lineNo: number; unitPrice: number }[]): Promise<number> {
+  const data = await loadErpData();
+  const itemVat = new Map(data.items.map((i) => [i.id, i.vat_type]));
+  const byVoucher = new Map<number, Map<number, number>>();
+  for (const c of changes) {
+    const m = byVoucher.get(c.voucherId) ?? new Map<number, number>();
+    m.set(c.lineNo, c.unitPrice);
+    byVoucher.set(c.voucherId, m);
+  }
+  for (const [vid, prices] of byVoucher) {
+    const v = data.vouchers.find((x) => x.id === vid);
+    if (!v) throw new Error("전표를 찾을 수 없습니다. 새로고침해 주세요.");
+    if (v.kind !== "sale" && v.kind !== "purchase" && v.kind !== "estimate") throw new Error("매출·매입·견적 전표만 단가를 고칠 수 있어요.");
+    const lines = data.lines.filter((l) => l.voucher_id === vid).sort((a, b) => a.line_no - b.line_no);
+    for (const no of prices.keys()) if (!lines.some((l) => l.line_no === no)) throw new Error("전표 줄을 찾을 수 없습니다. 새로고침해 주세요.");
+    const next = lines.map((l) => {
+      const price = prices.get(l.line_no);
+      if (price == null) return { item_id: l.item_id, description: l.description ?? "", qty: l.qty, unit_price: l.unit_price, amount: l.amount, vat: l.vat };
+      const amount = Math.round(Number(l.qty) * price);
+      const vat = l.item_id != null ? vatFor(itemVat.get(l.item_id) ?? 1, amount) : Number(l.vat) ? Math.round(amount * 0.1) : 0;
+      return { item_id: l.item_id, description: l.description ?? "", qty: l.qty, unit_price: price, amount, vat };
+    });
+    let memo = v.memo ?? "";
+    if (next.every((l) => Number(l.unit_price) > 0)) memo = memo.replace(/ \(원가 확인 필요\)/g, "").replace(/ · 원가 확인 필요/g, "");
+    await saveVoucher({
+      id: v.id,
+      voucher_date: v.voucher_date,
+      kind: v.kind,
+      partner_id: v.partner_id,
+      card_partner_id: v.card_partner_id,
+      memo,
+      source_voucher_id: v.source_voucher_id,
+      lines: next,
+    });
+  }
+  return changes.length;
 }

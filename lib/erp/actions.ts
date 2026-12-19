@@ -126,3 +126,23 @@ export async function changeVouchersAction(
     return fail(e);
   }
 }
+
+/** 현황 날짜 목록에서 단가만 바로 고치기 */
+export async function changeLinePricesAction(changes: { voucherId: number; lineNo: number; unitPrice: number }[]): Promise<ActionResult> {
+  try {
+    await guard();
+    if (!Array.isArray(changes) || changes.length === 0) throw new Error("바꾼 단가가 없어요.");
+    if (changes.length > 500) throw new Error("한 번에 500줄까지 고칠 수 있어요.");
+    const clean = changes.map((c) => {
+      const unitPrice = Math.round(Number(c.unitPrice));
+      if (!Number.isInteger(Number(c.voucherId)) || !Number.isInteger(Number(c.lineNo)) || !Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 1_000_000_000)
+        throw new Error("단가를 확인해주세요.");
+      return { voucherId: Number(c.voucherId), lineNo: Number(c.lineNo), unitPrice };
+    });
+    const n = await repo.changeLinePrices(clean);
+    revalidatePath("/erp", "layout");
+    return { ok: true, id: n };
+  } catch (e) {
+    return fail(e);
+  }
+}
