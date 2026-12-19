@@ -50,6 +50,9 @@ export type VoucherFormProps = {
   defaultPartnerId?: number | null;
   /** 현황 날짜 목록 등에서 열었으면 저장·삭제 뒤 돌아갈 곳 (예: /erp?month=2026-12&day=2026-12-17) */
   backHref?: string | null;
+  /** 현황에서 날짜·거래처를 정해 열었으면 그 값은 고정해서 보여준다([바꾸기]로 풀 수 있음) */
+  lockDate?: boolean;
+  lockPartner?: boolean;
 };
 
 let keySeq = 1;
@@ -77,7 +80,11 @@ export function VoucherForm({
   defaultKind = "sale",
   defaultPartnerId = null,
   backHref = null,
+  lockDate = false,
+  lockPartner = false,
 }: VoucherFormProps) {
+  const [dateLocked, setDateLocked] = React.useState(lockDate);
+  const [partnerLocked, setPartnerLocked] = React.useState(lockPartner && defaultPartnerId != null);
   const router = useRouter();
   const [kind, setKind] = React.useState<VoucherKind>(initial?.kind ?? defaultKind);
   const [date, setDate] = React.useState(initial?.voucher_date ?? defaultDate);
@@ -363,7 +370,7 @@ export function VoucherForm({
           return setError(`전표는 저장됐지만 ${kind === "purchase" ? "출금" : "입금"} 기록은 실패했어요: ${r2.error}`);
         }
       }
-      if (initial && backHref) {
+      if (backHref) {
         // 현황 날짜 목록에서 열었으면 저장 뒤 그 목록으로 (다른 거래도 이어서 보게)
         router.push(`${backHref}${backHref.includes("?") ? "&" : "?"}saved=${res.id}`, { scroll: false });
       } else if (initial) {
@@ -487,19 +494,27 @@ export function VoucherForm({
       <div className="grid gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium">날짜</span>
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="text-base sm:text-sm" />
+          {dateLocked ? (
+            <LockedValue text={date} onUnlock={() => setDateLocked(false)} />
+          ) : (
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="text-base sm:text-sm" />
+          )}
         </label>
         <div className="flex flex-col gap-1 text-sm">
           <span className="font-medium">{kind === "card_receipt" ? "결제한 거래처" : "거래처"}</span>
-          <Combobox
-            options={partnerOptions}
-            value={partnerId ? String(partnerId) : ""}
-            onChange={(v) => changePartner(v ? Number(v) : null)}
-            placeholder="거래처 선택"
-            searchPlaceholder="이름 검색 (초성 가능)"
-            onCreateNew={(name) => setNewPartner({ name, card: false })}
-            createPrompt="새로운 거래처입니다. 거래처를 등록할까요?"
-          />
+          {partnerLocked && partner ? (
+            <LockedValue text={partner.name} onUnlock={() => setPartnerLocked(false)} />
+          ) : (
+            <Combobox
+              options={partnerOptions}
+              value={partnerId ? String(partnerId) : ""}
+              onChange={(v) => changePartner(v ? Number(v) : null)}
+              placeholder="거래처 선택"
+              searchPlaceholder="이름 검색 (초성 가능)"
+              onCreateNew={(name) => setNewPartner({ name, card: false })}
+              createPrompt="새로운 거래처입니다. 거래처를 등록할까요?"
+            />
+          )}
           {partner && (
             <span className="text-xs text-muted-foreground">
               {kind !== "purchase" && kind !== "payment" && `단가 ${partner.price_grade}등급 · `}
@@ -932,4 +947,16 @@ function partnerOption(p: PartnerWithBalance) {
     description: [PARTNER_KIND_LABEL[p.kind], people].filter(Boolean).join(" · "),
     keywords: [p.rep_name, p.contact, p.tel, p.mobile].filter(Boolean).join(" "),
   };
+}
+
+/** 현황에서 정해 온 날짜·거래처 — 실수로 바뀌지 않게 글자로만 보여주고, 꼭 필요할 때만 [바꾸기] */
+function LockedValue({ text, onUnlock }: { text: string; onUnlock: () => void }) {
+  return (
+    <div className="flex h-9 items-center justify-between gap-2 rounded-md border border-dashed bg-muted/40 px-3 text-sm">
+      <span className="truncate font-medium">🔒 {text}</span>
+      <button type="button" onClick={onUnlock} className="shrink-0 text-xs text-muted-foreground underline hover:text-foreground">
+        바꾸기
+      </button>
+    </div>
+  );
 }
