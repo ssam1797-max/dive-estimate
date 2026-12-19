@@ -385,8 +385,8 @@ export function ItemForm({
 }
 
 /**
- * 별칭 입력 — 판매처마다 다른 표기(꽈뜨로/콰트로), 영문명(Avanti Quattro +),
- * 제조사 제품번호(410003), 판매처 상품번호(42510) 등을 넣어 두면 품목 검색에 함께 걸린다.
+ * 별칭 입력 — 판매처마다 다른 표기(꽈뜨로/콰트로), 영문명,
+ * 제조사 제품번호, 판매처 상품번호(예: 퐁당 42510) 등을 넣어 두면 품목 검색에 함께 걸린다.
  * Enter·쉼표로 추가, x 로 삭제.
  */
 function AliasInput({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
@@ -439,7 +439,7 @@ function AliasInput({ value, onChange }: { value: string[]; onChange: (v: string
           }}
           onBlur={add}
           aria-label="별칭 입력"
-          placeholder={value.length ? "" : "예: 꽈뜨로, Avanti Quattro +, 410003"}
+          placeholder={value.length ? "" : "예: 콰트로 플러스, 42510"}
           className="min-w-32 flex-1 bg-transparent py-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
         />
       </div>
