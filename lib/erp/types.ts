@@ -94,6 +94,8 @@ export type Item = {
   consumer_price: number | null;
   /** 적정재고 — 현재고가 이보다 적으면 부족재고 */
   min_stock: number | null;
+  /** 별칭 — 다른 표기·영문명·제조사 제품번호·판매처 상품번호 (검색에만 씀) */
+  aliases: string[];
 };
 
 export type Voucher = {
@@ -107,6 +109,8 @@ export type Voucher = {
   memo: string | null;
   legacy_key: string | null;
   source_voucher_id: number | null;
+  /** 실제로 입력(저장)한 시각 — 품목 '최근 사용' 순서에 씀 */
+  created_at?: string | null;
 };
 
 export type VoucherLine = {

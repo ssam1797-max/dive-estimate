@@ -32,6 +32,7 @@ export const EMPTY_ITEM: ItemInput = {
   opening_stock: 0,
   consumer_price: null,
   min_stock: null,
+  aliases: [],
 };
 
 export function ItemManager({ items, groups }: { items: ItemWithStock[]; groups: ItemGroup[] }) {
@@ -47,7 +48,7 @@ export function ItemManager({ items, groups }: { items: ItemWithStock[]; groups:
     .filter((i) => !group || String(i.group_id) === group)
     .filter((i) => !onlyStock || i.track_stock)
     .filter((i) => !onlyLow || isLow(i))
-    .filter((i) => !q.trim() || matchesKoreanSearch(`${i.name} ${i.spec ?? ""}`, q))
+    .filter((i) => !q.trim() || matchesKoreanSearch([i.name, i.spec, i.sku, ...(i.aliases ?? [])].filter(Boolean).join(" "), q))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
 
   return (
@@ -366,6 +367,7 @@ export function ItemForm({
         )}
       </fieldset>
 
+      <AliasInput value={f.aliases ?? []} onChange={(v) => set("aliases", v)} />
       <label className="flex flex-col gap-1 text-sm sm:col-span-2">
         <span className="text-muted-foreground">메모</span>
         <Input value={f.memo ?? ""} onChange={(e) => set("memo", e.target.value)} className="text-base sm:text-sm" />
@@ -379,6 +381,69 @@ export function ItemForm({
         <Button type="submit" disabled={saving}>{saving ? "저장 중…" : "저장"}</Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * 별칭 입력 — 판매처마다 다른 표기(꽈뜨로/콰트로), 영문명(Avanti Quattro +),
+ * 제조사 제품번호(410003), 판매처 상품번호(42510) 등을 넣어 두면 품목 검색에 함께 걸린다.
+ * Enter·쉼표로 추가, x 로 삭제.
+ */
+function AliasInput({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [draft, setDraft] = React.useState("");
+  const add = () => {
+    const parts = draft.split(",").map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    if (parts.length === 0) return;
+    const seen = new Set(value.map((v) => v.toLowerCase().replace(/\s+/g, "")));
+    const next = [...value];
+    for (const t of parts) {
+      const k = t.toLowerCase().replace(/\s+/g, "");
+      if (!seen.has(k)) {
+        seen.add(k);
+        next.push(t);
+      }
+    }
+    onChange(next);
+    setDraft("");
+  };
+  return (
+    <div className="flex flex-col gap-1 text-sm sm:col-span-2">
+      <span className="text-muted-foreground">
+        별칭 <span className="text-xs">— 다른 표기·영문명·제품번호. 검색할 때 같이 찾아져요</span>
+      </span>
+      <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input px-2 py-1">
+        {value.map((a) => (
+          <span key={a} className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 text-xs">
+            {a}
+            <button
+              type="button"
+              aria-label={`${a} 삭제`}
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => onChange(value.filter((x) => x !== a))}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter" || e.key === ",") {
+              e.preventDefault();
+              add();
+            } else if (e.key === "Backspace" && !draft && value.length) {
+              onChange(value.slice(0, -1));
+            }
+          }}
+          onBlur={add}
+          aria-label="별칭 입력"
+          placeholder={value.length ? "" : "예: 꽈뜨로, Avanti Quattro +, 410003"}
+          className="min-w-32 flex-1 bg-transparent py-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+        />
+      </div>
+    </div>
   );
 }
 

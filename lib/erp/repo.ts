@@ -42,6 +42,7 @@ function normalize(raw: ErpData): ErpData {
       track_stock: Boolean(i.track_stock),
       consumer_price: i.consumer_price == null ? null : num(i.consumer_price),
       min_stock: i.min_stock == null ? null : num(i.min_stock),
+      aliases: cleanAliases(i.aliases),
     })),
     vouchers: raw.vouchers.map((v) => ({ ...v, card_fee: num(v.card_fee) })),
     lines: raw.lines.map((l) => ({
@@ -214,6 +215,22 @@ export async function convertEstimate(
   });
 }
 
+/** 별칭: 앞뒤 공백 정리, 빈 값·중복(대소문자·공백 무시) 제거 */
+export function cleanAliases(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of raw) {
+    if (typeof v !== "string") continue;
+    const t = v.replace(/\s+/g, " ").trim().slice(0, 80);
+    const k = t.toLowerCase().replace(/\s+/g, "");
+    if (!t || seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out.slice(0, 30);
+}
+
 function blankToNull<T extends Record<string, unknown>>(obj: T): T {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) out[k] = typeof v === "string" && v.trim() === "" ? null : v;
@@ -248,8 +265,27 @@ export async function savePartner(input: PartnerInput): Promise<number> {
 }
 
 export async function saveItem(input: ItemInput): Promise<number> {
-  const { id, ...rest } = input;
-  const row = blankToNull({ ...rest, name: rest.name.trim() });
+  const { id } = input;
+  // 화면에서 넘어온 값에는 계산용 칸(재고·묶음 이름·최근 사용 등)이 섞여 있을 수 있어 표의 칸만 골라 저장한다
+  const rest = {
+    sku: input.sku,
+    group_id: input.group_id,
+    name: input.name,
+    spec: input.spec,
+    unit: input.unit,
+    purchase_price: input.purchase_price,
+    sale_price: input.sale_price,
+    sale_price_b: input.sale_price_b,
+    sale_price_c: input.sale_price_c,
+    vat_type: input.vat_type,
+    memo: input.memo,
+    active: input.active,
+    track_stock: input.track_stock,
+    opening_stock: input.opening_stock,
+    consumer_price: input.consumer_price,
+    min_stock: input.min_stock,
+  };
+  const row = blankToNull({ ...rest, name: rest.name.trim(), aliases: cleanAliases(input.aliases) });
   if (!row.name) throw new Error("품목 이름을 입력해주세요.");
   if (isMockMode()) {
     const store = mockStore();
@@ -272,6 +308,25 @@ export async function saveItem(input: ItemInput): Promise<number> {
   const { data, error } = await supabase.from("acct_items").insert(row).select("id").single();
   if (error) throw new Error(`품목 저장 실패: ${error.message}`);
   return data.id as number;
+}
+
+/** 품목에 별칭 하나 추가 (이미 있으면 그대로). 저장된 별칭 목록을 돌려준다 */
+export async function addItemAlias(itemId: number, alias: string): Promise<string[]> {
+  const t = alias.replace(/\s+/g, " ").trim();
+  if (!t) throw new Error("별칭을 입력해주세요.");
+  if (isMockMode()) {
+    const it = mockStore().data.items.find((x) => x.id === itemId);
+    if (!it) throw new Error("품목을 찾을 수 없습니다.");
+    it.aliases = cleanAliases([...(it.aliases ?? []), t]);
+    return it.aliases;
+  }
+  const supabase = await createAdminClient();
+  const { data, error } = await supabase.from("acct_items").select("aliases").eq("id", itemId).single();
+  if (error) throw new Error(`품목 조회 실패: ${error.message}`);
+  const next = cleanAliases([...((data?.aliases as string[] | null) ?? []), t]);
+  const { error: upErr } = await supabase.from("acct_items").update({ aliases: next }).eq("id", itemId);
+  if (upErr) throw new Error(`별칭 저장 실패: ${upErr.message}`);
+  return next;
 }
 
 /** 같은 묶음 안에서만 종류를 바꿀 수 있다: 품목 전표끼리, 금액 전표끼리 */

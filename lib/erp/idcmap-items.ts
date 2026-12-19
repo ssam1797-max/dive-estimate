@@ -151,8 +151,17 @@ export async function ensureItem(supabase: Admin, l: ItemLine, ctx: ItemContext,
         purchase_price: equipmentCost(eq, policies) ?? 0,
         sale_price: eq.price_instructor ?? 0,
         consumer_price: eq.price_retail ?? null,
+        // 장비 모델명(예: 꽈뜨로 플러스)을 별칭으로 — 품목 검색에서 바로 찾히게
+        aliases: eq.name?.trim() ? [eq.name.trim()] : [],
       }
-    : { name: textbookItemName(l.name), group_id: l.kind === "textbook" ? ctx.textbookGroup : null, purchase_price: 0, sale_price: 0, consumer_price: null };
+    : {
+        name: textbookItemName(l.name),
+        group_id: l.kind === "textbook" ? ctx.textbookGroup : null,
+        purchase_price: 0,
+        sale_price: 0,
+        consumer_price: null,
+        aliases: [] as string[],
+      };
   const { data, error } = await supabase
     .from("acct_items")
     .insert({
@@ -187,9 +196,19 @@ export async function linkItem(idcmapKey: string, itemId: number | null) {
   // 장비에 연결하면, 품목 소비자가가 비어 있을 때 장비 정가로 채움
   const eqId = /^equipment:([0-9a-f-]{36})$/.exec(idcmapKey)?.[1];
   if (eqId) {
-    const { data: eq } = await supabase.from("equipment").select("price_retail").eq("id", eqId).maybeSingle();
+    const { data: eq } = await supabase.from("equipment").select("name, price_retail").eq("id", eqId).maybeSingle();
     const retail = Number(eq?.price_retail ?? 0);
     if (retail > 0) await supabase.from("acct_items").update({ consumer_price: retail }).eq("id", itemId).is("consumer_price", null);
+    // 이름이 다른 기존 품목에 연결하면 장비 이름을 별칭으로 붙여 둔다 (예: 품목 "오리발 콰트로" ← 장비 "꽈뜨로 플러스")
+    const eqName = String(eq?.name ?? "").trim();
+    if (eqName) {
+      const { data: item } = await supabase.from("acct_items").select("name, aliases").eq("id", itemId).maybeSingle();
+      const have = [item?.name ?? "", ...((item?.aliases as string[] | null) ?? [])].map((t) => t.toLowerCase().replace(/\s+/g, ""));
+      const k = eqName.toLowerCase().replace(/\s+/g, "");
+      if (item && !have.some((h) => h.includes(k))) {
+        await supabase.from("acct_items").update({ aliases: [...((item.aliases as string[] | null) ?? []), eqName] }).eq("id", itemId);
+      }
+    }
   }
 }
 

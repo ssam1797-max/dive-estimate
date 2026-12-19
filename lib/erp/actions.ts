@@ -109,6 +109,19 @@ export async function saveItemAction(input: ItemInput): Promise<ActionResult> {
   }
 }
 
+/** 전표 품목 찾기에서 비슷한 품목을 고를 때, 입력한 이름을 그 품목의 별칭으로 저장 */
+export async function addItemAliasAction(itemId: number, alias: string): Promise<ActionResult> {
+  try {
+    await guard();
+    if (!Number.isInteger(itemId) || itemId <= 0) throw new Error("품목을 확인해주세요.");
+    await repo.addItemAlias(itemId, String(alias ?? ""));
+    revalidatePath("/erp", "layout");
+    return { ok: true, id: itemId };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function changeVouchersAction(
   ids: number[],
   change: { date?: string; kind?: (typeof VOUCHER_KINDS)[number] }

@@ -49,6 +49,7 @@ export function buildSampleData(): ErpData {
     opening_stock: 0,
     consumer_price: null,
     min_stock: null,
+    aliases: [],
   });
   return {
     partners: [

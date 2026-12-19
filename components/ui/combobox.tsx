@@ -4,7 +4,7 @@ import * as React from "react";
 import { Check, ChevronsUpDown, Plus, Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { matchesKoreanSearch } from "@/lib/hangul";
+import { matchesKoreanSearch, soundSimilarity } from "@/lib/hangul";
 
 const CHOSUNG_ONLY = /^[ㄱ-ㅎ\s]+$/;
 
@@ -16,6 +16,12 @@ export interface ComboboxOption {
   keywords?: string;
   /** true면 이름·설명을 빨간색으로(예: 재고 부족 품목) */
   danger?: boolean;
+  /** 별칭(다른 표기·영문명·제품번호) — 검색에 쓰고, 별칭으로 찾았으면 "별칭: …" 으로 알려준다 */
+  aliases?: string[];
+  /** 검색어가 없을 때 묶어 보여줄 구역 이름(예: "최근 사용"). 바뀌는 곳마다 구역 제목이 붙는다 */
+  group?: string;
+  /** 검색 결과에서 일치 정도가 같을 때의 순서(작을수록 위 — 예: 최근 사용 순) */
+  rank?: number;
 }
 
 interface ComboboxProps {
@@ -41,6 +47,30 @@ interface ComboboxProps {
   onCreateNew?: (query: string) => void;
   /** onCreateNew 안내 문구 (기본: "목록에 없어요. 새로 등록할까요?") */
   createPrompt?: string;
+  /**
+   * 검색 결과가 없을 때 이름이 비슷한 항목을 "혹시 이것인가요?" 로 보여주고,
+   * 고르면 (값, 검색어, 검색어를 별칭으로 추가할지) 를 넘겨준다. 지정하지 않으면 제안하지 않음.
+   */
+  onPickSimilar?: (value: string, query: string, addAlias: boolean) => void;
+}
+
+const normalize = (t: string) => t.toLowerCase().replace(/\s+/g, "");
+
+/** 검색 결과 순서: 이름 앞부분 일치(0) > 이름 일치(1) > 별칭 일치(2) > 설명·숨은 검색어 일치(3), 안 맞으면 -1 */
+function matchTier(option: ComboboxOption, query: string): { tier: number; alias?: string } {
+  const q = normalize(query);
+  if (q && normalize(option.label).startsWith(q)) return { tier: 0 };
+  if (matchesKoreanSearch(option.label, query)) return { tier: 1 };
+  const alias = option.aliases?.find((a) => matchesKoreanSearch(a, query));
+  if (alias) return { tier: 2, alias };
+  if (option.description && matchesKoreanSearch(option.description, query)) return { tier: 3 };
+  if (option.keywords && matchesKoreanSearch(option.keywords, query)) return { tier: 3 };
+  // 띄어 쓴 검색어가 이름·별칭·설명에 나뉘어 있을 때 (예: "마레스 꽈뜨로")
+  if (/\s/.test(query.trim())) {
+    const hay = [option.label, ...(option.aliases ?? []), option.description, option.keywords].filter(Boolean).join(" ");
+    if (matchesKoreanSearch(hay, query)) return { tier: 3 };
+  }
+  return { tier: -1 };
 }
 
 /**
@@ -60,6 +90,7 @@ export function Combobox({
   allowCustomValue = false,
   onCreateNew,
   createPrompt = "목록에 없어요. 새로 등록할까요?",
+  onPickSimilar,
 }: ComboboxProps) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -71,14 +102,21 @@ export function Combobox({
   // value 자체를 라벨처럼 그대로 보여준다(placeholder 로 잘못 표시되지 않도록).
   const displayLabel = selectedOption?.label ?? (allowCustomValue && value ? value : undefined);
 
-  const filteredOptions = React.useMemo(() => {
-    if (!query.trim()) return options;
-    return options.filter(
-      (option) =>
-        matchesKoreanSearch(option.label, query) ||
-        (option.description ? matchesKoreanSearch(option.description, query) : false) ||
-        (option.keywords ? matchesKoreanSearch(option.keywords, query) : false)
-    );
+  // 별칭으로 찾은 항목은 어떤 별칭으로 찾았는지 함께 보여준다
+  const { filteredOptions, aliasHit } = React.useMemo(() => {
+    const hits = new Map<string, string>();
+    if (!query.trim()) return { filteredOptions: options, aliasHit: hits };
+    const scored = options
+      .map((option, index) => ({ option, index, ...matchTier(option, query) }))
+      .filter((x) => x.tier >= 0)
+      .sort(
+        (a, b) =>
+          a.tier - b.tier ||
+          (a.option.rank ?? Number.MAX_SAFE_INTEGER) - (b.option.rank ?? Number.MAX_SAFE_INTEGER) ||
+          a.index - b.index
+      );
+    for (const x of scored) if (x.alias) hits.set(x.option.value, x.alias);
+    return { filteredOptions: scored.map((x) => x.option), aliasHit: hits };
   }, [options, query]);
 
   const trimmedQuery = query.trim();
@@ -101,6 +139,24 @@ export function Combobox({
   // 결과가 하나도 없으면 큰 안내 상자, 비슷한 결과가 있으면 목록 맨 위에 "새로 등록" 줄
   const showCreateBox = showCreateNew && filteredOptions.length === 0;
   const showCreateRow = showCreateNew && filteredOptions.length > 0;
+
+  // 결과가 없을 때 이름이 비슷한 항목 최대 3개 (소리 키 기준 — 오타·다른 표기)
+  const similarOptions = React.useMemo(() => {
+    if (!onPickSimilar || !showCreateBox) return [];
+    return options
+      .map((option) => ({
+        option,
+        score: Math.max(
+          soundSimilarity(option.label, trimmedQuery),
+          ...(option.aliases ?? []).map((a) => soundSimilarity(a, trimmedQuery))
+        ),
+      }))
+      .filter((x) => x.score >= 0.4)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((x) => x.option);
+  }, [onPickSimilar, showCreateBox, options, trimmedQuery]);
+  const [addAlias, setAddAlias] = React.useState(true);
 
   // 키보드로 고를 항목. 검색어가 바뀌면 맨 위(0)로 돌아간다.
   // Enter 를 누르면 이 항목이 바로 입력된다 — 결과가 하나면 그것, 여러 개면 맨 위.
@@ -130,6 +186,7 @@ export function Combobox({
     setOpen(false);
     setQuery("");
     setActiveIndex(0);
+    setAddAlias(true);
   }, []);
 
   React.useEffect(() => {
@@ -228,6 +285,36 @@ export function Combobox({
           <ul ref={listRef} className="max-h-56 overflow-y-auto p-1" role="listbox">
             {showCreateBox && (
               <li className="flex flex-col items-center gap-2 px-2 py-3 text-center text-sm">
+                {similarOptions.length > 0 && (
+                  <div className="flex w-full flex-col gap-1 rounded-md border bg-muted/40 p-2 text-left">
+                    <span className="text-xs font-medium text-muted-foreground">혹시 이 항목인가요?</span>
+                    {similarOptions.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => {
+                          onPickSimilar?.(option.value, trimmedQuery, addAlias);
+                          closeDropdown();
+                        }}
+                        className="flex flex-col rounded-sm px-2 py-1 text-left hover:bg-accent"
+                      >
+                        <span className="truncate">{option.label}</span>
+                        {option.description && (
+                          <span className="truncate text-xs text-muted-foreground">{option.description}</span>
+                        )}
+                      </button>
+                    ))}
+                    <label className="mt-1 flex items-center gap-1.5 px-2 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        className="size-3.5"
+                        checked={addAlias}
+                        onChange={(e) => setAddAlias(e.target.checked)}
+                      />
+                      &quot;{trimmedQuery}&quot; 을(를) 별칭으로 추가 — 다음부터 바로 찾아져요
+                    </label>
+                  </div>
+                )}
                 <span>
                   <b>&quot;{trimmedQuery}&quot;</b> — {createPrompt}
                 </span>
@@ -290,7 +377,13 @@ export function Combobox({
               </li>
             )}
             {filteredOptions.map((option, index) => (
-              <li key={option.value} data-index={index}>
+              <React.Fragment key={option.value}>
+              {!trimmedQuery && option.group && option.group !== filteredOptions[index - 1]?.group && (
+                <li className="px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground" aria-hidden>
+                  {option.group}
+                </li>
+              )}
+              <li data-index={index}>
                 <button
                   type="button"
                   role="option"
@@ -330,9 +423,13 @@ export function Combobox({
                         {option.description}
                       </span>
                     )}
+                    {aliasHit.has(option.value) && (
+                      <span className="truncate text-xs text-primary">별칭: {aliasHit.get(option.value)}</span>
+                    )}
                   </span>
                 </button>
               </li>
+              </React.Fragment>
             ))}
           </ul>
         </div>
