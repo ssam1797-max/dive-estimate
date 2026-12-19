@@ -324,6 +324,14 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
                     + 이 거래처로 입력
                   </Link>
                 )}
+                {g.partnerId != null && (
+                  <Link
+                    href={`/erp/reports/partner-ledger?partner=${g.partnerId}&from=${day.slice(0, 7)}-01&to=${day}`}
+                    className="text-xs font-medium text-primary hover:underline"
+                  >
+                    원장
+                  </Link>
+                )}
               </div>
               <ul className="divide-y">
                 {g.list.map((v) => (
