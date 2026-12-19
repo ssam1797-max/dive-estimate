@@ -9,6 +9,7 @@ const TABS = [
   { href: "/erp/vouchers", label: "전표" },
   { href: "/erp/partners", label: "거래처" },
   { href: "/erp/items", label: "품목·재고" },
+  { href: "/erp/reports/item-ledger", label: "품목원장" },
   { href: "/erp/reports", label: "보고서" },
   { href: "/erp/idcmap", label: "IDC맵 가져오기" },
 ];
@@ -20,7 +21,11 @@ export function ErpSubnav() {
   const day = pathname === "/erp" ? searchParams.get("day") : null;
   const newHref = day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `/erp/vouchers/new?date=${day}` : "/erp/vouchers/new";
   const active = (href: string) =>
-    href === "/erp" ? pathname === "/erp" : pathname === href || pathname.startsWith(`${href}/`);
+    href === "/erp"
+      ? pathname === "/erp"
+      : href === "/erp/reports"
+        ? pathname.startsWith("/erp/reports") && !pathname.startsWith("/erp/reports/item-ledger")
+        : pathname === href || pathname.startsWith(`${href}/`);
   return (
     <div className="flex flex-wrap items-center gap-2 py-4 print:hidden">
       <nav aria-label="장부 메뉴" className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">

@@ -47,6 +47,8 @@ export type VoucherFormProps = {
   defaultDate: string;
   defaultKind?: VoucherKind;
   defaultPartnerId?: number | null;
+  /** 현황 날짜 목록 등에서 열었으면 저장·삭제 뒤 돌아갈 곳 (예: /erp?month=2026-12&day=2026-12-17) */
+  backHref?: string | null;
 };
 
 let keySeq = 1;
@@ -73,6 +75,7 @@ export function VoucherForm({
   defaultDate,
   defaultKind = "sale",
   defaultPartnerId = null,
+  backHref = null,
 }: VoucherFormProps) {
   const router = useRouter();
   const [kind, setKind] = React.useState<VoucherKind>(initial?.kind ?? defaultKind);
@@ -359,7 +362,10 @@ export function VoucherForm({
           return setError(`전표는 저장됐지만 ${kind === "purchase" ? "출금" : "입금"} 기록은 실패했어요: ${r2.error}`);
         }
       }
-      if (initial) {
+      if (initial && backHref) {
+        // 현황 날짜 목록에서 열었으면 저장 뒤 그 목록으로 (다른 거래도 이어서 보게)
+        router.push(`${backHref}${backHref.includes("?") ? "&" : "?"}saved=${res.id}`, { scroll: false });
+      } else if (initial) {
         router.push(`/erp/vouchers/${res.id}?saved=1`);
       } else {
         // 새 전표는 저장 후 빈 입력 화면으로 — 같은 종류·날짜로 이어서 입력하기 쉽게
@@ -394,7 +400,7 @@ export function VoucherForm({
     try {
       const res = await deleteVoucherAction(initial.id);
       if (!res.ok) return setError(res.error);
-      router.push("/erp/vouchers");
+      router.push(backHref ?? "/erp/vouchers");
       router.refresh();
     } catch {
       setError("삭제 중 연결이 끊겼어요. 잠시 후 다시 시도해주세요.");
@@ -404,6 +410,11 @@ export function VoucherForm({
   return (
     <div className={cn("grid gap-6", copyFrom && "xl:grid-cols-[minmax(0,1fr)_18rem]")}>
     <div className="flex min-w-0 flex-col gap-6">
+      {backHref && (
+        <Link href={backHref} scroll={false} className="-mb-3 w-fit text-sm text-muted-foreground hover:text-foreground hover:underline print:hidden">
+          ← 날짜 목록으로 (저장하지 않고 돌아가기)
+        </Link>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-2 text-2xl font-semibold">
           {initial ? `${VOUCHER_KIND_LABEL[initial.kind]} 전표` : "전표 입력"}

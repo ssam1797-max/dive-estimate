@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
 import { planPartner, type PartnerPlan, type PartnerRow } from "@/lib/erp/idcmap-plan";
-import { ensureItem, equipmentCost, itemKey, itemNameFor, loadEquipment, loadItemContext, loadItemPrices, loadPolicies, optionOf, textbookItemName } from "@/lib/erp/idcmap-items";
+import { ensureItem, equipmentCost, loadLastPurchasePrices, itemKey, itemNameFor, loadEquipment, loadItemContext, loadItemPrices, loadPolicies, optionOf, textbookItemName } from "@/lib/erp/idcmap-items";
 export { partnerNorm, planPartner, type PartnerPlan } from "@/lib/erp/idcmap-plan";
 
 /**
@@ -225,6 +225,7 @@ export async function importPending(mode: "manual" | "auto") {
     const equipment = await loadEquipment(supabase, events.flatMap((e) => e.lines));
     await loadItemPrices(supabase, itemCtx, [...itemCtx.keyMap.values()]);
     const policies = await loadPolicies();
+    const lastPurchase = await loadLastPurchasePrices(supabase, [...itemCtx.keyMap.values()]);
 
     for (const e of events) {
       const legacy = `idcmap:${e.event_key}`;
@@ -254,10 +255,12 @@ export async function importPending(mode: "manual" | "auto") {
         let unit = Number(l.unit_price) || 0;
         let amount = Number(l.amount) || 0;
         if (l.cost_unknown) {
-          // 매입 원가: 견적 프로그램 원가(예외 할인율 > 원가 입력값 > 브랜드 원가 할인율) → 연결된 품목의 매입가 → 없으면 0 + '원가 확인 필요'
-          const eqCost = l.equipment_id ? equipmentCost(equipment.get(l.equipment_id), policies) : null;
+          // 매입 단가: 그 품목의 직전 매입 단가 → 품목 매입가 → 견적 프로그램 원가(예외 할인율 > 원가 입력값 > 브랜드 원가 할인율)
+          //           → 없으면 0 + '원가 확인 필요'
+          const last = item ? lastPurchase.get(item.id)?.price : null;
           const itemCost = item ? itemCtx.items.get(item.id)?.purchase_price : null;
-          const c = eqCost != null ? eqCost : itemCost != null && itemCost > 0 ? itemCost : null;
+          const eqCost = l.equipment_id ? equipmentCost(equipment.get(l.equipment_id), policies) : null;
+          const c = last != null && last > 0 ? last : itemCost != null && itemCost > 0 ? itemCost : eqCost;
           if (c != null) {
             unit = Math.round(c);
             amount = Math.round(c) * qty;
@@ -279,6 +282,9 @@ export async function importPending(mode: "manual" | "auto") {
       if (keyError) throw new Error(`전표 표시 실패 (${e.event_key}): ${keyError.message}`);
       await idcmapRpc(link, "pro_ledger_mark_imported", { p_rows: [{ id: e.id, voucher_id: voucherId }] });
       result.imported++;
+      // 같은 가져오기 안에서 뒤에 오는 매입도 방금 단가를 '직전 매입 단가'로
+      if (kind === "purchase")
+        for (const ln of lines) if (ln.item_id && ln.unit_price > 0) lastPurchase.set(ln.item_id, { price: ln.unit_price, date: e.event_date, voucherId });
     }
   } catch (err) {
     result.error = err instanceof Error ? err.message : String(err);

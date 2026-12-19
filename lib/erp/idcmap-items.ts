@@ -176,3 +176,27 @@ export async function linkItem(idcmapKey: string, itemId: number | null) {
   const { error } = await supabase.from("acct_item_idcmap_keys").upsert({ idcmap_key: idcmapKey, item_id: itemId }, { onConflict: "idcmap_key" });
   if (error) throw new Error(`품목 연결 실패: ${error.message}`);
 }
+
+/**
+ * 품목별 직전 매입 단가 (가장 최근 매입 전표 줄, 단가 > 0)
+ * 매입 단가 순서: 직전 매입 단가 → 품목 매입가 → 견적 프로그램 원가 (대표님 결정 2026-12-19)
+ */
+export async function loadLastPurchasePrices(supabase: Admin, itemIds: number[]) {
+  const map = new Map<number, { price: number; date: string; voucherId: number }>();
+  const ids = [...new Set(itemIds)];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await supabase
+      .from("acct_voucher_lines")
+      .select("item_id, unit_price, voucher:acct_vouchers!inner(id, kind, voucher_date)")
+      .in("item_id", ids.slice(i, i + 200))
+      .eq("voucher.kind", "purchase")
+      .gt("unit_price", 0);
+    if (error) throw new Error(`직전 매입가 조회 실패: ${error.message}`);
+    for (const r of (data ?? []) as unknown as { item_id: number; unit_price: number; voucher: { id: number; voucher_date: string } }[]) {
+      const prev = map.get(Number(r.item_id));
+      const cur = { price: Number(r.unit_price), date: r.voucher.voucher_date, voucherId: Number(r.voucher.id) };
+      if (!prev || cur.date > prev.date || (cur.date === prev.date && cur.voucherId > prev.voucherId)) map.set(Number(r.item_id), cur);
+    }
+  }
+  return map;
+}

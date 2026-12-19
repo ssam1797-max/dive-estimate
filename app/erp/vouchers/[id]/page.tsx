@@ -9,11 +9,13 @@ export default async function VoucherDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ saved?: string; converted?: string }>;
+  searchParams: Promise<{ saved?: string; converted?: string; back?: string }>;
 }) {
   const { id: idStr } = await params;
   const sp = await searchParams;
   const id = Number(idStr);
+  // 돌아갈 곳: 장부 안의 주소만 (현황 날짜 목록 등)
+  const backHref = sp.back && /^\/erp(\?|\/|$)/.test(sp.back) && !sp.back.startsWith("//") ? sp.back : null;
   const data = await loadErpData();
   const v = data.vouchers.find((x) => x.id === id);
   if (!v) notFound();
@@ -37,6 +39,7 @@ export default async function VoucherDetailPage({
         recentVouchers={recentVouchers(data, 15, id)}
         groups={data.groups}
         defaultDate={todayKST()}
+        backHref={backHref}
         derived={derived}
         initial={{
           id: v.id,

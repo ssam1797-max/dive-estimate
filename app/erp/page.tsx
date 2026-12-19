@@ -8,7 +8,7 @@ import { CalendarBoard, type DayVoucher } from "@/components/erp/calendar-board"
 export default async function ErpHomePage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string; day?: string }>;
+  searchParams: Promise<{ month?: string; day?: string; saved?: string }>;
 }) {
   const sp = await searchParams;
   const data = await loadErpData();
@@ -49,6 +49,7 @@ export default async function ErpHomePage({
         no: v.voucher_no,
         kind: v.kind,
         partner: v.partner_id ? (partnerName.get(v.partner_id) ?? "") : "",
+        partnerId: v.partner_id,
         summary: names.length > 1 ? `${names[0]} 외 ${names.length - 1}건` : (names[0] ?? v.memo ?? ""),
         total: v.total,
       };
@@ -79,7 +80,7 @@ export default async function ErpHomePage({
         </div>
       </section>
 
-      <CalendarBoard month={calMonth} today={today} selectedDay={selectedDay} vouchers={calVouchers} />
+      <CalendarBoard month={calMonth} today={today} selectedDay={selectedDay} vouchers={calVouchers} savedId={Number(sp.saved) || null} />
 
       <section>
         <h2 className="text-lg font-semibold">최근 12개월 매출·매입</h2>

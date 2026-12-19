@@ -277,3 +277,47 @@ export function itemLedger(data: ErpData, itemId: number, from: string, to: stri
   const sum = rows.reduce((s, r) => ({ inQty: s.inQty + r.inQty, outQty: s.outQty + r.outQty }), { inQty: 0, outQty: 0 });
   return { item, carried, rows, sum, closing: stock };
 }
+
+/**
+ * 품목원장 목록: 품목마다 기간 입고(매입)·출고(매출) 수량, 마지막 거래, 현재고
+ * 현재고 = 기초재고 + 전체 매입 − 전체 매출 (재고관리 품목만, compute.itemsWithStock 과 같은 계산)
+ */
+export function itemLedgerSummary(data: ErpData, from: string, to: string) {
+  const vById = new Map(data.vouchers.map((v) => [v.id, v]));
+  const partnerName = new Map(data.partners.map((p) => [p.id, p.name]));
+  const groupName = new Map(data.groups.map((g) => [g.id, g.name]));
+  type Acc = { inQty: number; outQty: number; net: number; moves: number; last: { date: string; kind: string; partner: string; id: number } | null };
+  const acc = new Map<number, Acc>();
+  for (const l of data.lines) {
+    if (l.item_id == null) continue;
+    const v = vById.get(l.voucher_id);
+    if (!v || (v.kind !== "sale" && v.kind !== "purchase")) continue;
+    const a = acc.get(l.item_id) ?? { inQty: 0, outQty: 0, net: 0, moves: 0, last: null };
+    const q = Number(l.qty);
+    a.net += v.kind === "purchase" ? q : -q;
+    a.moves++;
+    if (v.voucher_date >= from && v.voucher_date <= to) {
+      if (v.kind === "purchase") a.inQty += q;
+      else a.outQty += q;
+    }
+    if (!a.last || v.voucher_date > a.last.date || (v.voucher_date === a.last.date && v.id > a.last.id))
+      a.last = { date: v.voucher_date, kind: v.kind, partner: (v.partner_id && partnerName.get(v.partner_id)) || "", id: v.id };
+    acc.set(l.item_id, a);
+  }
+  return data.items.map((i) => {
+    const a = acc.get(i.id) ?? { inQty: 0, outQty: 0, net: 0, moves: 0, last: null };
+    return {
+      id: i.id,
+      name: i.name,
+      spec: i.spec,
+      group: i.group_id != null ? (groupName.get(i.group_id) ?? "") : "",
+      active: i.active,
+      track_stock: i.track_stock,
+      inQty: a.inQty,
+      outQty: a.outQty,
+      moves: a.moves,
+      last: a.last,
+      stock: Number(i.opening_stock || 0) + a.net,
+    };
+  });
+}

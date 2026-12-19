@@ -17,6 +17,7 @@ export type DayVoucher = {
   no: number;
   kind: VoucherKind;
   partner: string;
+  partnerId?: number | null;
   summary: string;
   total: number;
 };
@@ -41,7 +42,9 @@ export function CalendarBoard({
   today,
   selectedDay,
   vouchers,
+  savedId = null,
 }: {
+  savedId?: number | null; // 전표 수정 화면에서 저장하고 돌아왔을 때 그 전표
   month: string; // YYYY-MM
   today: string; // YYYY-MM-DD
   selectedDay: string | null;
@@ -152,12 +155,12 @@ export function CalendarBoard({
         </div>
       </div>
 
-      <DayPanel key={selectedDay ?? "none"} day={selectedDay} list={dayList} />
+      <DayPanel key={selectedDay ?? "none"} day={selectedDay} month={month} list={dayList} savedId={savedId} />
     </section>
   );
 }
 
-function DayPanel({ day, list }: { day: string | null; list: DayVoucher[] }) {
+function DayPanel({ day, month, list, savedId }: { day: string | null; month: string; list: DayVoucher[]; savedId: number | null }) {
   const router = useRouter();
   const [picked, setPicked] = React.useState<Set<number>>(new Set());
   const [newDate, setNewDate] = React.useState(day ?? "");
@@ -200,6 +203,7 @@ function DayPanel({ day, list }: { day: string | null; list: DayVoucher[] }) {
   };
 
   const [, mm, dd] = day.split("-");
+  const backHref = `/erp?month=${month}&day=${day}`;
   const total = (k: VoucherKind[]) => list.filter((v) => k.includes(v.kind)).reduce((s, v) => s + v.total, 0);
 
   return (
@@ -208,6 +212,7 @@ function DayPanel({ day, list }: { day: string | null; list: DayVoucher[] }) {
         <h2 className="text-lg font-semibold">
           {Number(mm)}월 {Number(dd)}일 거래 {list.length}건
         </h2>
+        <span className="w-full text-xs text-muted-foreground">거래를 누르면 전표 전체가 열려요. 고치고 [저장]하면 이 목록으로 돌아와요.</span>
         <span className="text-xs text-muted-foreground">
           매출 {formatWon(total(["sale"]))} · 매입 {formatWon(total(["purchase"]))} · 입금 {formatWon(total(["receipt", "card_receipt"]))} · 출금 {formatWon(total(["payment"]))}
         </span>
@@ -220,21 +225,32 @@ function DayPanel({ day, list }: { day: string | null; list: DayVoucher[] }) {
         <p className="p-6 text-center text-sm text-muted-foreground">이 날은 거래가 없어요.</p>
       ) : (
         <ul className="divide-y">
-          {list.map((v) => (
-            <li key={v.id} className={cn("flex items-center gap-2 px-3 py-2", picked.has(v.id) && "bg-accent/60")}>
-              <input
-                type="checkbox"
-                className="size-4 shrink-0"
-                aria-label={`${v.partner} ${VOUCHER_KIND_LABEL[v.kind]} 선택`}
-                checked={picked.has(v.id)}
-                onChange={() => toggle(v.id)}
-              />
-              <KindBadge kind={v.kind} />
-              <Link href={`/erp/vouchers/${v.id}`} className="flex min-w-0 flex-1 items-center gap-2 hover:underline">
-                <span className="shrink-0 font-medium">{v.partner}</span>
-                <span className="min-w-0 truncate text-sm text-muted-foreground">{v.summary}</span>
-              </Link>
-              <span className="shrink-0 text-sm tabular-nums">{formatWon(v.total)}</span>
+          {groupByPartner(list).map((g) => (
+            <li key={g.key}>
+              {/* 거래처별 묶음 */}
+              <div className="flex items-baseline gap-2 bg-muted/40 px-3 py-1.5 text-sm">
+                <span className="font-semibold">{g.partner || "(거래처 없음)"}</span>
+                <span className="text-xs text-muted-foreground">{g.list.length}건</span>
+              </div>
+              <ul className="divide-y">
+                {g.list.map((v) => (
+                  <li key={v.id} className={cn("flex items-center gap-2 py-2 pl-5 pr-3", picked.has(v.id) && "bg-accent/60", savedId === v.id && "bg-emerald-50 dark:bg-emerald-950/40")}>
+                    <input
+                      type="checkbox"
+                      className="size-4 shrink-0"
+                      aria-label={`${v.partner} ${VOUCHER_KIND_LABEL[v.kind]} 선택`}
+                      checked={picked.has(v.id)}
+                      onChange={() => toggle(v.id)}
+                    />
+                    <KindBadge kind={v.kind} />
+                    <Link href={`/erp/vouchers/${v.id}?back=${encodeURIComponent(backHref)}`} className="flex min-w-0 flex-1 items-center gap-2 hover:underline">
+                      <span className="min-w-0 truncate text-sm">{v.summary || VOUCHER_KIND_LABEL[v.kind]}</span>
+                      {savedId === v.id && <span className="shrink-0 text-xs text-emerald-700 dark:text-emerald-400">저장됨</span>}
+                    </Link>
+                    <span className="shrink-0 text-sm tabular-nums">{formatWon(v.total)}</span>
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
         </ul>
@@ -243,7 +259,7 @@ function DayPanel({ day, list }: { day: string | null; list: DayVoucher[] }) {
       {list.length > 0 && (
         <div className="mt-auto flex flex-col gap-2 border-t bg-muted/30 p-3 text-sm">
           <div className="text-muted-foreground">
-            {picked.size === 0 ? "고칠 거래 앞의 칸을 체크하세요." : `${picked.size}건 선택`}
+            {picked.size === 0 ? "여러 건의 날짜·종류를 한꺼번에 바꾸려면 앞의 칸을 체크하세요." : `${picked.size}건 선택`}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -282,4 +298,16 @@ function DayPanel({ day, list }: { day: string | null; list: DayVoucher[] }) {
       )}
     </div>
   );
+}
+
+/** 그날 전표를 거래처별로 (처음 나온 순서) */
+function groupByPartner(list: DayVoucher[]) {
+  const map = new Map<string, { key: string; partner: string; list: DayVoucher[] }>();
+  for (const v of list) {
+    const key = v.partnerId != null ? `p${v.partnerId}` : `n${v.partner}`;
+    const g = map.get(key) ?? { key, partner: v.partner, list: [] };
+    g.list.push(v);
+    map.set(key, g);
+  }
+  return [...map.values()];
 }
