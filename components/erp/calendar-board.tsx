@@ -22,6 +22,8 @@ export type DayVoucher = {
   /** 매출·매입·견적 전표의 줄 (목록에서 단가 바로 고치기) */
   lines?: { lineNo: number; name: string; qty: number; unitPrice: number; consumerPrice?: number | null; hasItem?: boolean }[];
   summary: string;
+  /** 전표 적요(메모) — 품목 줄이 있어도 목록에 함께 보여준다 */
+  memo?: string | null;
   total: number;
 };
 
@@ -241,7 +243,7 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
     }
   };
   const priceBar = (changed.length > 0 || priceMsg) && (
-    <div className="flex flex-wrap items-center gap-2 border-b bg-amber-50 px-3 py-2 text-sm dark:bg-amber-950/30">
+    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-amber-50 px-3 py-2 text-sm shadow-sm dark:bg-amber-950">
       {changed.length > 0 && (
         <>
           <span>단가 {changed.length}줄 바뀜</span>
@@ -268,7 +270,7 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
           {Number(mm)}월 {Number(dd)}일 거래 {list.length}건
         </h2>
         <span className="w-full text-xs text-muted-foreground">
-          단가는 여기서 바로 고치고 [단가 저장]을 누르세요(금액 = 수량 × 단가). 품목·수량 등 다른 것은 거래를 눌러 전표를 열어 고치면 저장 뒤 이 목록으로 돌아와요.
+          단가는 여기서 바로 고치고 Enter 또는 [저장]을 누르세요(금액 = 수량 × 단가). 품목·수량 등 다른 것은 거래를 눌러 전표를 열어 고치면 저장 뒤 이 목록으로 돌아와요.
         </span>
         <span className="text-xs text-muted-foreground">
           매출 {formatWon(total(["sale"]))} · 매입 {formatWon(total(["purchase"]))} · 입금 {formatWon(total(["receipt", "card_receipt"]))} · 출금 {formatWon(total(["payment"]))}
@@ -306,6 +308,11 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
                       {savedId === v.id && <span className="shrink-0 text-xs text-emerald-700 dark:text-emerald-400">저장됨</span>}
                     </Link>
                     <span className="shrink-0 text-sm tabular-nums">{formatWon(v.total)}</span>
+                    {v.memo && v.lines && v.lines.length > 0 && (
+                      <p className="basis-full truncate pl-6 text-xs text-muted-foreground" title={v.memo}>
+                        적요: {v.memo}
+                      </p>
+                    )}
                     {v.lines && v.lines.length > 0 && (
                       <ul className="basis-full space-y-1 pl-6 pt-1">
                         {v.lines.map((l) => {
@@ -321,6 +328,13 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
                                 value={price ? price.toLocaleString("ko-KR") : ""}
                                 placeholder="0"
                                 onChange={(e) => setPrice(v.id, l.lineNo, e.target.value)}
+                                onKeyDown={(e) => {
+                                  // Enter 로 바로 저장(경영박사처럼)
+                                  if (e.key === "Enter" && !e.nativeEvent.isComposing && changed.length > 0 && !priceBusy) {
+                                    e.preventDefault();
+                                    void savePrices();
+                                  }
+                                }}
                                 aria-label={`${l.name} 단가`}
                                 className={cn(
                                   "h-7 w-28 rounded border bg-background px-2 text-right text-base tabular-nums sm:text-xs",
@@ -329,6 +343,11 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
                                 )}
                               />
                               <span className="w-24 text-right tabular-nums">= {formatWon(Math.round(l.qty * price))}</span>
+                              {dirty && (
+                                <Button size="sm" className="h-7 px-2 text-xs" disabled={priceBusy} onClick={savePrices}>
+                                  {priceBusy ? "저장 중…" : "저장"}
+                                </Button>
+                              )}
                               {l.hasItem && price > 0 && (
                                 <span className={cn("basis-full text-right text-[11px]", dirty ? "text-primary" : "text-muted-foreground")}>
                                   {consumerDiscountText(l.consumerPrice, price) ?? "소비자가 없음"}
