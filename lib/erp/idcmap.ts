@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/server";
 import { planPartner, type PartnerPlan, type PartnerRow } from "@/lib/erp/idcmap-plan";
+import { ensureItem, itemKey, itemNameFor, loadEquipment, loadItemContext, loadItemPrices, optionOf, textbookItemName } from "@/lib/erp/idcmap-items";
 export { partnerNorm, planPartner, type PartnerPlan } from "@/lib/erp/idcmap-plan";
 
 /**
@@ -108,6 +109,24 @@ export async function previewImport() {
     else unlinked.set(e.partner_key, { key: e.partner_key, name: e.partner_name, type: e.partner_type, events: 1, plan: planPartner(e, keyMap, partners) });
   }
   const list = [...unlinked.values()];
+
+  // 00038 품목: 아직 연결 안 된 장비·교재 → 가져올 때 새 품목으로 만들 이름
+  const itemCtx = await loadItemContext(supabase);
+  const allLines = events.flatMap((e) => e.lines);
+  const equipment = await loadEquipment(supabase, allLines);
+  const newItems = new Map<string, { key: string; lineName: string; itemName: string; lines: number }>();
+  for (const l of allLines) {
+    const key = itemKey(l);
+    if (!key || itemCtx.keyMap.has(key)) continue;
+    const n = newItems.get(key);
+    if (n) n.lines++;
+    else {
+      const eq = l.equipment_id ? equipment.get(l.equipment_id) : undefined;
+      newItems.set(key, { key, lineName: l.name, itemName: eq ? itemNameFor(eq) : textbookItemName(l.name), lines: 1 });
+    }
+  }
+  const { data: itemRows } = await supabase.from("acct_items").select("id, name").eq("active", true).order("name");
+  const itemName = new Map(((itemRows ?? []) as { id: number; name: string }[]).map((r) => [Number(r.id), r.name]));
   return {
     events,
     linked: Object.fromEntries([...keyMap].map(([k, id]) => [k, byId.get(id)?.name ?? `#${id}`])),
@@ -115,6 +134,11 @@ export async function previewImport() {
     /** 같은 이름이 2곳 이상이라 가져올 때 건너뛸 거래 수 */
     held: list.filter((u) => u.plan.action === "ambiguous").reduce((n, u) => n + u.events, 0),
     partners: partners.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, kind: p.kind })),
+    newItems: [...newItems.values()],
+    items: ((itemRows ?? []) as { id: number; name: string }[]).map((r) => ({ id: Number(r.id), name: r.name })),
+    linkedItems: itemCtx.keyRows
+      .map((k) => ({ key: k.idcmap_key, itemId: Number(k.item_id), itemName: itemName.get(Number(k.item_id)) ?? `#${k.item_id}`, createdAt: k.created_at }))
+      .sort((a, b) => a.itemName.localeCompare(b.itemName, "ko")),
     linkedKeys: keyRows
       .map((k) => ({ key: k.idcmap_key, partnerId: Number(k.partner_id), partnerName: byId.get(Number(k.partner_id))?.name ?? `#${k.partner_id}`, createdAt: k.created_at }))
       .sort((a, b) => a.partnerName.localeCompare(b.partnerName, "ko") || a.key.localeCompare(b.key)),
@@ -185,28 +209,21 @@ async function ensurePartner(supabase: Admin, e: IdcmapEvent, ctx: PartnerCtx): 
   return { id: p.id, created: true };
 }
 
-/** 장비 원가 (여기 장비 마스터의 price_cost) */
-async function equipmentCosts(supabase: Awaited<ReturnType<typeof createAdminClient>>, events: IdcmapEvent[]) {
-  const ids = [...new Set(events.flatMap((e) => e.lines.filter((l) => l.cost_unknown && l.equipment_id).map((l) => l.equipment_id!)))];
-  const map = new Map<string, number>();
-  if (!ids.length) return map;
-  const { data } = await supabase.from("equipment").select("id, price_cost").in("id", ids);
-  for (const r of (data ?? []) as { id: string; price_cost: number | null }[]) if (r.price_cost != null && Number(r.price_cost) > 0) map.set(r.id, Number(r.price_cost));
-  return map;
-}
-
 /**
  * 가져오기: 안 가져온 거래를 전부 전표로. 하나씩 쓰고 바로 IDC맵에 '가져감' 표시 → 중간에 멈춰도 다음에 이어서
  */
 export async function importPending(mode: "manual" | "auto") {
   const supabase = await createAdminClient();
-  const result = { imported: 0, skipped: 0, partnersCreated: 0, held: 0, notes: [] as string[], error: null as string | null };
+  const result = { imported: 0, skipped: 0, partnersCreated: 0, itemsCreated: 0, held: 0, notes: [] as string[], error: null as string | null };
   try {
     const link = await loadLink();
     const events = await idcmapRpc<IdcmapEvent[]>(link, "pro_ledger_feed", {});
     const ctx = await loadPartnerContext(supabase);
     const notes = new Set<string>();
-    const costs = await equipmentCosts(supabase, events);
+    // 00038 품목: 연결표 + 장비 정보 + 연결된 품목 매입가
+    const itemCtx = await loadItemContext(supabase);
+    const equipment = await loadEquipment(supabase, events.flatMap((e) => e.lines));
+    await loadItemPrices(supabase, itemCtx, [...itemCtx.keyMap.values()]);
 
     for (const e of events) {
       const legacy = `idcmap:${e.event_key}`;
@@ -227,18 +244,28 @@ export async function importPending(mode: "manual" | "auto") {
       if (partner.created) result.partnersCreated++;
 
       let costMissing = false;
-      const lines = (e.lines.length ? e.lines : [{ name: e.memo ?? "", qty: 1, unit_price: e.total, amount: e.total }]).map((l, i) => {
+      const src = e.lines.length ? e.lines : [{ name: e.memo ?? "", qty: 1, unit_price: e.total, amount: e.total } as IdcmapLine];
+      const lines = [];
+      for (const [i, l] of src.entries()) {
+        const item = await ensureItem(supabase, l, itemCtx, equipment);
+        if (item?.created) result.itemsCreated++;
+        const qty = Number(l.qty) || 0;
         let unit = Number(l.unit_price) || 0;
         let amount = Number(l.amount) || 0;
         if (l.cost_unknown) {
-          const c = l.equipment_id ? costs.get(l.equipment_id) : undefined;
+          // 매입 원가: 장비 원가 → 연결된 품목의 매입가 → 없으면 0 + '원가 확인 필요'
+          const eqCost = l.equipment_id ? equipment.get(l.equipment_id)?.price_cost : null;
+          const itemCost = item ? itemCtx.items.get(item.id)?.purchase_price : null;
+          const c = eqCost != null && Number(eqCost) > 0 ? Number(eqCost) : itemCost != null && itemCost > 0 ? itemCost : null;
           if (c != null) {
             unit = Math.round(c);
-            amount = Math.round(c) * (Number(l.qty) || 0);
+            amount = Math.round(c) * qty;
           } else costMissing = true;
         }
-        return { line_no: i + 1, item_id: null, description: l.name || null, qty: Number(l.qty) || 0, unit_price: unit, amount: Math.round(amount), vat: 0 };
-      });
+        // 품목에 연결되면 적요는 옵션(색·사이즈)만, 아니면 지금처럼 이름 전체
+        const description = item ? optionOf(l.name) : l.name || null;
+        lines.push({ line_no: i + 1, item_id: item?.id ?? null, description, qty, unit_price: unit, amount: Math.round(amount), vat: 0 });
+      }
       const kind = e.kind === "sale_return" ? "sale" : e.kind;
       const memo = [`IDC맵 ${e.order_no}`, e.memo, e.kind === "sale_return" ? "반품" : null, costMissing ? "원가 확인 필요" : null].filter(Boolean).join(" · ");
 
@@ -260,6 +287,7 @@ export async function importPending(mode: "manual" | "auto") {
     imported: result.imported,
     skipped: result.skipped,
     partners_created: result.partnersCreated,
+    items_created: result.itemsCreated,
     held: result.held,
     note: result.notes.join(" / ").slice(0, 1000) || null,
     error: result.error?.slice(0, 500) ?? null,
@@ -278,6 +306,7 @@ export async function recentRuns() {
     imported: number;
     skipped: number;
     partners_created: number;
+    items_created?: number;
     held?: number;
     note?: string | null;
     error: string | null;

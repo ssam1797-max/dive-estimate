@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { createIdcmapPartnerAction, importIdcmapAction, linkIdcmapPartnerAction } from "@/lib/erp/idcmap-actions";
+import { createIdcmapPartnerAction, importIdcmapAction, linkIdcmapItemAction, linkIdcmapPartnerAction } from "@/lib/erp/idcmap-actions";
 
 /** [IDC맵에서 가져오기] */
 export function IdcmapImportButton({ count }: { count: number }) {
@@ -23,7 +23,7 @@ export function IdcmapImportButton({ count }: { count: number }) {
                 ? { ok: false, text: `멈췄어요 (전표 ${r.imported}건까지 반영): ${r.error}` }
                 : {
                     ok: true,
-                    text: `전표 ${r.imported}건을 썼어요${r.partnersCreated ? ` · 새 거래처 ${r.partnersCreated}곳` : ""}${r.skipped ? ` · 이미 있던 ${r.skipped}건은 건너뜀` : ""}${r.held ? ` · 거래처를 골라 주세요 ${r.held}건 (${r.notes.join(", ")})` : ""}`,
+                    text: `전표 ${r.imported}건을 썼어요${r.partnersCreated ? ` · 새 거래처 ${r.partnersCreated}곳` : ""}${r.itemsCreated ? ` · 새 품목 ${r.itemsCreated}개` : ""}${r.skipped ? ` · 이미 있던 ${r.skipped}건은 건너뜀` : ""}${r.held ? ` · 거래처를 골라 주세요 ${r.held}건 (${r.notes.join(", ")})` : ""}`,
                   },
             );
             router.refresh();
@@ -127,6 +127,46 @@ export function IdcmapPartnerUnlink({ idcmapKey }: { idcmapKey: string }) {
         }
       >
         {pending ? "해제 중…" : "연결 해제"}
+      </Button>
+      {error && <span className="text-xs text-destructive">{error}</span>}
+    </span>
+  );
+}
+
+/** 아직 연결 안 된 장비 → 기존 품목에 연결 (안 고르면 가져올 때 새 품목) / 연결 해제 */
+export function IdcmapItemLink({ idcmapKey, items, linked = false }: { idcmapKey: string; items?: { id: number; name: string }[]; linked?: boolean }) {
+  const router = useRouter();
+  const [value, setValue] = useState("");
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const run = (itemId: number | null) =>
+    start(async () => {
+      const r = await linkIdcmapItemAction(idcmapKey, itemId);
+      setError(r.ok ? null : r.error);
+      router.refresh();
+    });
+  if (linked) {
+    return (
+      <span className="inline-flex items-center gap-2">
+        <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => run(null)}>
+          {pending ? "해제 중…" : "연결 해제"}
+        </Button>
+        {error && <span className="text-xs text-destructive">{error}</span>}
+      </span>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <select value={value} onChange={(e) => setValue(e.target.value)} className="h-8 max-w-72 rounded-md border bg-background px-2 text-sm" aria-label="연결할 품목">
+        <option value="">기존 품목 고르기…</option>
+        {(items ?? []).map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      <Button type="button" size="sm" variant="outline" disabled={pending || !value} onClick={() => run(Number(value))}>
+        연결
       </Button>
       {error && <span className="text-xs text-destructive">{error}</span>}
     </span>

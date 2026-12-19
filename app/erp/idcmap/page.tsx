@@ -1,6 +1,6 @@
 import { previewImport, recentRuns, IDCMAP_KIND_LABEL } from "@/lib/erp/idcmap";
 import { formatWon } from "@/lib/erp/format";
-import { IdcmapImportButton, IdcmapPartnerLink, IdcmapPartnerUnlink } from "@/components/erp/idcmap-import";
+import { IdcmapImportButton, IdcmapItemLink, IdcmapPartnerLink, IdcmapPartnerUnlink } from "@/components/erp/idcmap-import";
 
 export const metadata = { title: "IDC맵 가져오기 · 장부" };
 
@@ -86,6 +86,30 @@ export default async function IdcmapImportPage() {
             </section>
           )}
 
+          {preview.newItems.length > 0 && (
+            <section className="space-y-2 rounded-lg border p-4">
+              <h2 className="font-medium">아직 연결 안 된 품목 {preview.newItems.length}개</h2>
+              <p className="text-xs text-muted-foreground">
+                가져올 때 아래 이름으로 새 품목을 만들어요(면세·재고 관리, 매입가 = 장비 원가, 판매가 = 강사가, 소비가 = 정가). 색·사이즈는 전표 줄 적요로 들어가요.
+                이미 장부에 같은 품목이 있으면 골라서 [연결]하세요 — 다음부터는 자동으로 그 품목으로 들어가요.
+              </p>
+              <ul className="divide-y">
+                {preview.newItems.map((it) => (
+                  <li key={it.key} className="space-y-1 py-2 text-sm">
+                    <div className="flex flex-wrap items-baseline gap-x-3">
+                      <span className="font-medium">{it.lineName}</span>
+                      <span className="text-muted-foreground">
+                        → 새 품목 <strong className="text-foreground">{it.itemName}</strong>
+                        {it.lines > 1 && ` (줄 ${it.lines}개)`}
+                      </span>
+                    </div>
+                    <IdcmapItemLink idcmapKey={it.key} items={preview!.items} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {preview.events.length > 0 && (
             <div className="overflow-x-auto rounded-lg border">
               <table className="w-full min-w-[760px] text-sm">
@@ -147,6 +171,23 @@ export default async function IdcmapImportPage() {
         </details>
       )}
 
+      {preview && preview.linkedItems.length > 0 && (
+        <details className="rounded-lg border p-4" open={preview.linkedItems.some((k) => isRecent(k.createdAt))}>
+          <summary className="cursor-pointer font-medium">이미 연결된 IDC맵 품목 {preview.linkedItems.length}개</summary>
+          <p className="mt-2 text-xs text-muted-foreground">IDC맵 장비·교재 → 장부 품목. 연결을 바꿔도 이미 쓴 전표는 그대로예요(전표에서 직접 고쳐 주세요).</p>
+          <ul className="mt-2 divide-y text-sm">
+            {preview.linkedItems.map((k) => (
+              <li key={k.key} className="flex flex-wrap items-center gap-x-3 py-1.5">
+                <span className="font-medium">{k.itemName}</span>
+                {isRecent(k.createdAt) && <span className="rounded bg-emerald-100 px-1.5 text-xs text-emerald-800">방금 연결</span>}
+                <span className="text-xs text-muted-foreground break-all">{k.key}</span>
+                <IdcmapItemLink idcmapKey={k.key} linked />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       <section className="space-y-2">
         <h2 className="font-medium">최근 가져오기</h2>
         {runs.length === 0 ? (
@@ -158,6 +199,7 @@ export default async function IdcmapImportPage() {
                 {new Date(r.ran_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} · {r.mode === "auto" ? "자동" : "버튼"} · 전표 {r.imported}건
                 {r.skipped > 0 && ` · 이미 있음 ${r.skipped}건`}
                 {r.partners_created > 0 && ` · 새 거래처 ${r.partners_created}곳`}
+                {!!r.items_created && ` · 새 품목 ${r.items_created}개`}
                 {!!r.held && <span className="text-amber-700"> · 건너뜀 {r.held}건</span>}
                 {r.note && <span className="text-amber-700"> · {r.note}</span>}
                 {r.error && ` · 오류: ${r.error}`}

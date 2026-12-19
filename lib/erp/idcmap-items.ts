@@ -1,0 +1,144 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/server";
+
+/**
+ * IDC맵 장비·교재 → ERP 품목 연결 (DB 00038)
+ *
+ * - 장비 6,600여 개를 미리 넣지 않고, 처음 주문(가져오기)될 때 그 장비만 품목으로 만듦
+ * - 연결표 acct_item_idcmap_keys: key = 'equipment:<장비 id>' · 'textbook:<교재 코드>' → acct_items.id
+ * - 새 품목: 이름 '브랜드-종류(모델)' (기존 품목 방식, 예: 아토믹-레귤레이터(ST1)), 매입가 = 장비 원가, 판매가 = 강사가, 소비가 = 정가,
+ *   면세, 재고 관리 켬, 그룹 = 스쿠버장비(교재는 교재)
+ * - 색·사이즈는 품목을 나누지 않고 전표 줄 적요로
+ */
+
+type Admin = Awaited<ReturnType<typeof createAdminClient>>;
+
+export type ItemLine = { name: string; kind?: string; code?: string | null; equipment_id?: string | null };
+export type EquipmentRow = {
+  id: string;
+  brand: string | null;
+  category: string | null;
+  name: string;
+  price_cost: number | null;
+  price_retail: number | null;
+  price_instructor: number | null;
+};
+type ItemRow = { id: number; name: string; purchase_price: number | null };
+
+/** 품목 연결 key (없으면 품목 연결 안 함: 입금·배송비 줄 등) */
+export function itemKey(l: ItemLine) {
+  if (l.equipment_id) return `equipment:${l.equipment_id}`;
+  if (l.kind === "textbook" && l.code) return `textbook:${l.code}`;
+  return null;
+}
+
+/** IDC맵 줄 이름 끝의 옵션 '(빨강)' · '(블랙/M)' → 적요 ('기본'은 뺌) */
+export function optionOf(lineName: string) {
+  const m = /\(([^()]*)\)\s*$/.exec(lineName ?? "");
+  const opt = m?.[1]?.trim();
+  return opt && opt !== "기본" ? opt : null;
+}
+
+/** 새 품목 이름: '브랜드-종류(모델)' — 모델 이름 앞의 브랜드 중복은 뺌 (마이플렉스 30”저압호스 → 30”저압호스) */
+export function itemNameFor(eq: Pick<EquipmentRow, "brand" | "category" | "name">) {
+  const brand = (eq.brand ?? "").trim();
+  let model = (eq.name ?? "").trim();
+  if (brand && model.startsWith(brand + " ")) model = model.slice(brand.length + 1).trim();
+  const head = [brand, (eq.category ?? "").trim()].filter(Boolean).join("-");
+  return (head ? `${head}(${model})` : model).slice(0, 120);
+}
+
+/** 교재 새 품목 이름: 줄 이름에서 옵션 괄호를 뺀 것 */
+export function textbookItemName(lineName: string) {
+  return (lineName ?? "").replace(/\s*\([^()]*\)\s*$/, "").trim().slice(0, 120) || "PADI 교재";
+}
+
+export async function loadItemContext(supabase: Admin) {
+  const [{ data: keys, error }, { data: groups }] = await Promise.all([
+    supabase.from("acct_item_idcmap_keys").select("idcmap_key, item_id, created_at"),
+    supabase.from("acct_item_groups").select("id, name"),
+  ]);
+  if (error) throw new Error(`품목 연결표 조회 실패 (DB 00038 확인): ${error.message}`);
+  const keyRows = (keys ?? []) as { idcmap_key: string; item_id: number; created_at: string }[];
+  const group = (name: string) => (groups ?? []).find((g) => g.name === name)?.id ?? null;
+  return {
+    keyRows,
+    keyMap: new Map(keyRows.map((k) => [k.idcmap_key, Number(k.item_id)])),
+    equipmentGroup: group("스쿠버장비") as number | null,
+    textbookGroup: group("교재") as number | null,
+    items: new Map<number, ItemRow>(),
+  };
+}
+export type ItemContext = Awaited<ReturnType<typeof loadItemContext>>;
+
+/** 이번 거래에 나온 장비 정보 (장비 마스터) */
+export async function loadEquipment(supabase: Admin, lines: ItemLine[]) {
+  const ids = [...new Set(lines.map((l) => l.equipment_id).filter((x): x is string => !!x))];
+  const map = new Map<string, EquipmentRow>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await supabase
+      .from("equipment")
+      .select("id, brand, category, name, price_cost, price_retail, price_instructor")
+      .in("id", ids.slice(i, i + 200));
+    for (const r of (data ?? []) as EquipmentRow[]) map.set(r.id, r);
+  }
+  return map;
+}
+
+/** 연결된 품목들의 매입가 (장비 원가가 없을 때 매입 단가로) */
+export async function loadItemPrices(supabase: Admin, ctx: ItemContext, ids: number[]) {
+  const need = [...new Set(ids)].filter((id) => !ctx.items.has(id));
+  if (!need.length) return;
+  const { data } = await supabase.from("acct_items").select("id, name, purchase_price").in("id", need);
+  for (const r of (data ?? []) as ItemRow[]) ctx.items.set(r.id, { ...r, purchase_price: r.purchase_price == null ? null : Number(r.purchase_price) });
+}
+
+/** 줄의 품목 찾기·만들기 (연결표에 있으면 그것, 없으면 새 품목 + 연결) */
+export async function ensureItem(supabase: Admin, l: ItemLine, ctx: ItemContext, equipment: Map<string, EquipmentRow>) {
+  const key = itemKey(l);
+  if (!key) return null;
+  const hit = ctx.keyMap.get(key);
+  if (hit != null) return { id: hit, created: false };
+
+  const eq = l.equipment_id ? equipment.get(l.equipment_id) : undefined;
+  const row = eq
+    ? {
+        name: itemNameFor(eq),
+        group_id: ctx.equipmentGroup,
+        purchase_price: eq.price_cost ?? 0,
+        sale_price: eq.price_instructor ?? 0,
+        consumer_price: eq.price_retail ?? null,
+      }
+    : { name: textbookItemName(l.name), group_id: l.kind === "textbook" ? ctx.textbookGroup : null, purchase_price: 0, sale_price: 0, consumer_price: null };
+  const { data, error } = await supabase
+    .from("acct_items")
+    .insert({
+      ...row,
+      unit: "EA",
+      vat_type: 1, // 면세
+      track_stock: true,
+      opening_stock: 0,
+      active: true,
+      memo: `IDC맵에서 자동 생성 (${key})`,
+    })
+    .select("id, name, purchase_price")
+    .single();
+  if (error) throw new Error(`품목 만들기 실패 (${row.name}): ${error.message}`);
+  const { error: keyError } = await supabase.from("acct_item_idcmap_keys").insert({ idcmap_key: key, item_id: data.id });
+  if (keyError) throw new Error(`품목 연결 실패 (${row.name}): ${keyError.message}`);
+  ctx.keyMap.set(key, Number(data.id));
+  ctx.items.set(Number(data.id), { id: Number(data.id), name: data.name, purchase_price: Number(data.purchase_price ?? 0) });
+  return { id: Number(data.id), created: true };
+}
+
+/** 품목 연결 (itemId = null 이면 연결 해제) — 이미 쓴 전표는 그대로 */
+export async function linkItem(idcmapKey: string, itemId: number | null) {
+  const supabase = await createAdminClient();
+  if (!itemId) {
+    const { error } = await supabase.from("acct_item_idcmap_keys").delete().eq("idcmap_key", idcmapKey);
+    if (error) throw new Error(`연결 해제 실패: ${error.message}`);
+    return;
+  }
+  const { error } = await supabase.from("acct_item_idcmap_keys").upsert({ idcmap_key: idcmapKey, item_id: itemId }, { onConflict: "idcmap_key" });
+  if (error) throw new Error(`품목 연결 실패: ${error.message}`);
+}

@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { getIsAdmin } from "@/lib/auth/admin-session";
 import { createPartnerForKey, importPending, linkPartner } from "@/lib/erp/idcmap";
+import { linkItem } from "@/lib/erp/idcmap-items";
 
 /** [IDC맵에서 가져오기] */
 export async function importIdcmapAction() {
-  if (!(await getIsAdmin())) return { imported: 0, skipped: 0, partnersCreated: 0, held: 0, notes: [] as string[], error: "관리자 모드에서만 사용할 수 있습니다." };
+  if (!(await getIsAdmin())) return { imported: 0, skipped: 0, partnersCreated: 0, itemsCreated: 0, held: 0, notes: [] as string[], error: "관리자 모드에서만 사용할 수 있습니다." };
   const r = await importPending("manual");
   revalidatePath("/erp", "layout");
   return r;
@@ -36,6 +37,19 @@ export async function createIdcmapPartnerAction(idcmapKey: string) {
     const p = await createPartnerForKey(idcmapKey);
     revalidatePath("/erp", "layout");
     return { ok: true, error: null, name: p.name };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** IDC맵 장비·교재를 기존 품목에 연결 (itemId = null 이면 연결 해제) */
+export async function linkIdcmapItemAction(idcmapKey: string, itemId: number | null) {
+  if (!(await getIsAdmin())) return { ok: false, error: "관리자 모드에서만 사용할 수 있습니다." };
+  if (!/^(equipment:[0-9a-f-]{36}|textbook:[^\s]{1,80})$/u.test(idcmapKey)) return { ok: false, error: "잘못된 요청입니다." };
+  try {
+    await linkItem(idcmapKey, itemId);
+    revalidatePath("/erp/idcmap");
+    return { ok: true, error: null };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
