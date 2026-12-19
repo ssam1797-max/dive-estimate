@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+// 글꼴은 npm 패키지(geist) 안의 파일을 씀 — 빌드할 때 Google Fonts 서버에 접속하지 않음 (같은 Geist 글꼴)
+import { GeistSans } from "geist/font/sans";
+import { GeistMono } from "geist/font/mono";
 import { GlobalNav } from "@/components/layout/global-nav";
 import { GlobalFooter } from "@/components/layout/global-footer";
 import { AdminModeProvider } from "@/components/layout/admin-mode-context";
@@ -8,15 +10,8 @@ import { NavigationLoadingOverlay } from "@/components/layout/navigation-loading
 import { getIsAdmin } from "@/lib/auth/admin-session";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+const geistSans = GeistSans; // CSS 변수 --font-geist-sans
+const geistMono = GeistMono; // CSS 변수 --font-geist-mono
 
 export const metadata: Metadata = {
   title: "다이빙 장비 견적 시스템",
