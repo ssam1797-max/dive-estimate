@@ -6,6 +6,8 @@ import { Check, ChevronsUpDown, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { matchesKoreanSearch } from "@/lib/hangul";
 
+const CHOSUNG_ONLY = /^[ㄱ-ㅎ\s]+$/;
+
 export interface ComboboxOption {
   value: string;
   label: string;
@@ -87,18 +89,31 @@ export function Combobox({
     trimmedQuery.length > 0 &&
     !options.some((option) => option.value.toLowerCase() === trimmedQuery.toLowerCase());
 
-  const showCreateNew = !!onCreateNew && trimmedQuery.length > 0 && filteredOptions.length === 0;
+  // 검색어와 이름이 똑같은 항목이 없으면 "새로 등록" 을 늘 보여준다.
+  // (비슷한 이름이 검색돼도 — 예: "마스크" 가 있는데 "마스크 실리콘" 을 입력 — 새로 등록할 수 있게.)
+  // 초성만 친 검색어(ㅁㅅㅋ)는 이름이 아니라 찾기용이라 제외한다.
+  const normalizedQuery = trimmedQuery.replace(/\s+/g, " ").toLowerCase();
+  const exactLabelMatch = options.some(
+    (option) => option.label.trim().replace(/\s+/g, " ").toLowerCase() === normalizedQuery
+  );
+  const showCreateNew =
+    !!onCreateNew && trimmedQuery.length > 0 && !exactLabelMatch && !CHOSUNG_ONLY.test(trimmedQuery);
+  // 결과가 하나도 없으면 큰 안내 상자, 비슷한 결과가 있으면 목록 맨 위에 "새로 등록" 줄
+  const showCreateBox = showCreateNew && filteredOptions.length === 0;
+  const showCreateRow = showCreateNew && filteredOptions.length > 0;
 
   // 키보드로 고를 항목. 검색어가 바뀌면 맨 위(0)로 돌아간다.
   // Enter 를 누르면 이 항목이 바로 입력된다 — 결과가 하나면 그것, 여러 개면 맨 위.
   // ("새로 추가" 줄이 보이면 그게 맨 위라 index -1 로 친다.)
   const [activeIndex, setActiveIndex] = React.useState(0);
-  const firstIndex = showCreateOption ? -1 : 0;
+  // "새로 등록" 줄은 ↑ 로 고를 수 있지만, 기본 선택은 맨 위 검색 결과(Enter 빠른 입력 유지)
+  const firstIndex = showCreateOption || showCreateRow ? -1 : 0;
+  const defaultIndex = showCreateOption ? -1 : 0;
   const lastIndex = filteredOptions.length - 1;
   const [prevQuery, setPrevQuery] = React.useState(query);
   if (prevQuery !== query) {
     setPrevQuery(query);
-    setActiveIndex(firstIndex);
+    setActiveIndex(defaultIndex);
   }
   const listRef = React.useRef<HTMLUListElement>(null);
   React.useEffect(() => {
@@ -188,7 +203,7 @@ export function Combobox({
                 }
                 if (event.key !== "Enter") return;
                 event.preventDefault();
-                if (showCreateNew) {
+                if (showCreateBox || (showCreateRow && activeIndex === -1)) {
                   onCreateNew?.(trimmedQuery);
                   closeDropdown();
                   return;
@@ -211,7 +226,7 @@ export function Combobox({
             />
           </div>
           <ul ref={listRef} className="max-h-56 overflow-y-auto p-1" role="listbox">
-            {showCreateNew && (
+            {showCreateBox && (
               <li className="flex flex-col items-center gap-2 px-2 py-3 text-center text-sm">
                 <span>
                   <b>&quot;{trimmedQuery}&quot;</b> — {createPrompt}
@@ -225,6 +240,28 @@ export function Combobox({
                   className="inline-flex h-9 items-center gap-1 rounded-md bg-primary px-3 font-medium text-primary-foreground hover:bg-primary/90"
                 >
                   <Plus className="size-4" /> 등록하기
+                </button>
+              </li>
+            )}
+            {showCreateRow && (
+              <li data-index={-1}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCreateNew?.(trimmedQuery);
+                    closeDropdown();
+                  }}
+                  onMouseEnter={() => setActiveIndex(-1)}
+                  title={createPrompt}
+                  className={cn(
+                    "flex w-full items-center gap-2 rounded-sm border-b px-2 py-1.5 text-left text-sm text-primary hover:bg-accent",
+                    activeIndex === -1 && "bg-accent"
+                  )}
+                >
+                  <Plus className="size-4 shrink-0" />
+                  <span className="truncate">
+                    &quot;{trimmedQuery}&quot; 새로 등록하기
+                  </span>
                 </button>
               </li>
             )}
