@@ -46,6 +46,7 @@ export default async function ErpHomePage({
   const series = monthlySeries(data, 12, today);
   const maxBar = Math.max(1, ...series.map((r) => Math.max(r.sale, r.purchase)));
   const partners = partnersWithBalance(data);
+  const balanceById = new Map(partners.map((p) => [p.id, p.balance]));
   const receivables = partners.filter((p) => p.balance > 0 && p.kind !== "card").sort((a, b) => b.balance - a.balance);
   const payables = partners.filter((p) => p.balance < 0).sort((a, b) => a.balance - b.balance);
   const cards = partners.filter((p) => p.kind === "card" && p.balance !== 0);
@@ -67,6 +68,7 @@ export default async function ErpHomePage({
         kind: v.kind,
         partner: v.partner_id ? (partnerName.get(v.partner_id) ?? "") : "",
         partnerId: v.partner_id,
+        partnerBalance: v.partner_id != null ? (balanceById.get(v.partner_id) ?? 0) : null,
         lines: v.kind === "sale" || v.kind === "purchase" || v.kind === "estimate" ? (detailBy.get(v.id) ?? []) : [],
         memo: v.memo,
         summary: names.length > 1 ? `${names[0]} 외 ${names.length - 1}건` : (names[0] ?? v.memo ?? ""),

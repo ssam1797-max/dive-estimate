@@ -20,6 +20,8 @@ export type DayVoucher = {
   kind: VoucherKind;
   partner: string;
   partnerId?: number | null;
+  /** 그 거래처의 현재 잔액 (+ 받을 돈, − 줄 돈) */
+  partnerBalance?: number | null;
   /** 매출·매입·견적 전표의 줄 (목록에서 단가 바로 고치기) */
   lines?: { lineNo: number; name: string; qty: number; unitPrice: number; consumerPrice?: number | null; hasItem?: boolean }[];
   summary: string;
@@ -303,6 +305,17 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
               <div className="flex items-baseline gap-2 bg-muted/40 px-3 py-1.5 text-sm">
                 <span className="font-semibold">{g.partner || "(거래처 없음)"}</span>
                 <span className="text-xs text-muted-foreground">{g.list.length}건</span>
+                {g.balance != null && (
+                  <span
+                    className={cn(
+                      "text-xs font-medium tabular-nums",
+                      g.balance > 0 ? "text-sky-700 dark:text-sky-400" : g.balance < 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground",
+                    )}
+                    title="지금까지 모든 거래를 합한 현재 잔액"
+                  >
+                    {g.balance > 0 ? `받을 돈 ${formatWon(g.balance)}원` : g.balance < 0 ? `줄 돈 ${formatWon(-g.balance)}원` : "잔액 0원"}
+                  </span>
+                )}
                 {g.partnerId != null && (
                   <Link
                     href={`/erp/vouchers/new?date=${day}&partner=${g.partnerId}&lock=date,partner&back=${encodeURIComponent(backHref)}`}
@@ -464,10 +477,10 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
 
 /** 그날 전표를 거래처별로 (처음 나온 순서) */
 function groupByPartner(list: DayVoucher[]) {
-  const map = new Map<string, { key: string; partner: string; partnerId: number | null; list: DayVoucher[] }>();
+  const map = new Map<string, { key: string; partner: string; partnerId: number | null; balance: number | null; list: DayVoucher[] }>();
   for (const v of list) {
     const key = v.partnerId != null ? `p${v.partnerId}` : `n${v.partner}`;
-    const g = map.get(key) ?? { key, partner: v.partner, partnerId: v.partnerId ?? null, list: [] };
+    const g = map.get(key) ?? { key, partner: v.partner, partnerId: v.partnerId ?? null, balance: v.partnerBalance ?? null, list: [] };
     g.list.push(v);
     map.set(key, g);
   }
