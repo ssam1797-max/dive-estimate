@@ -22,6 +22,8 @@ export type DayVoucher = {
   /** 매출·매입·견적 전표의 줄 (목록에서 단가 바로 고치기) */
   lines?: { lineNo: number; name: string; qty: number; unitPrice: number; consumerPrice?: number | null; hasItem?: boolean }[];
   summary: string;
+  /** 전표 적요(메모) — 품목 줄이 있어도 목록에 함께 보여준다 */
+  memo?: string | null;
   total: number;
 };
 
@@ -306,6 +308,11 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
                       {savedId === v.id && <span className="shrink-0 text-xs text-emerald-700 dark:text-emerald-400">저장됨</span>}
                     </Link>
                     <span className="shrink-0 text-sm tabular-nums">{formatWon(v.total)}</span>
+                    {v.memo && v.lines && v.lines.length > 0 && (
+                      <p className="basis-full truncate pl-6 text-xs text-muted-foreground" title={v.memo}>
+                        적요: {v.memo}
+                      </p>
+                    )}
                     {v.lines && v.lines.length > 0 && (
                       <ul className="basis-full space-y-1 pl-6 pt-1">
                         {v.lines.map((l) => {

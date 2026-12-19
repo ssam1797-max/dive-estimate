@@ -68,6 +68,7 @@ export default async function ErpHomePage({
         partner: v.partner_id ? (partnerName.get(v.partner_id) ?? "") : "",
         partnerId: v.partner_id,
         lines: v.kind === "sale" || v.kind === "purchase" || v.kind === "estimate" ? (detailBy.get(v.id) ?? []) : [],
+        memo: v.memo,
         summary: names.length > 1 ? `${names[0]} 외 ${names.length - 1}건` : (names[0] ?? v.memo ?? ""),
         total: v.total,
       };

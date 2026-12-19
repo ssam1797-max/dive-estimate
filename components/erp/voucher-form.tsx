@@ -724,7 +724,9 @@ export function VoucherForm({
       )}
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="font-medium">적요(메모)</span>
+        <span className="font-medium">
+          적요(메모) <span className="font-normal text-muted-foreground">— 전표 전체에 붙는 메모예요{itemized ? ". 품목별 메모(색상·길이 등)는 품목 아래 비고 칸에 적어요" : ""}</span>
+        </span>
         <Input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="예: 계좌이체, 현금" className="text-base sm:text-sm" />
       </label>
 
