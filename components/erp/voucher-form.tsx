@@ -554,14 +554,18 @@ export function VoucherForm({
                         onCreateNew={(name) => setNewItem({ lineKey: l.key, name })}
                         createPrompt="새로운 품목입니다. 품목을 등록할까요?"
                       />
-                      <Input
-                        className="mt-1 h-8 text-xs"
-                        placeholder={item ? "비고(선택)" : "품목 없이 적요만 입력해도 돼요"}
-                        value={l.description}
-                        ref={navRef(`desc-${l.key}`)}
-                        onKeyDown={enterTo(l.key, "amount")}
-                        onChange={(e) => updateLine(l.key, { description: e.target.value })}
-                      />
+                      {/* 값이 들어 있으면 placeholder 가 사라져 무슨 칸인지 몰라서, 이름표를 늘 붙여 둔다 */}
+                      <label className="mt-1 flex items-center gap-1.5">
+                        <span className="shrink-0 text-xs font-medium text-muted-foreground">{item ? "비고" : "적요"}</span>
+                        <Input
+                          className="h-8 text-xs"
+                          placeholder={item ? "색상·길이·사이즈 등 (선택)" : "품목 없이 적요만 입력해도 돼요"}
+                          value={l.description}
+                          ref={navRef(`desc-${l.key}`)}
+                          onKeyDown={enterTo(l.key, "amount")}
+                          onChange={(e) => updateLine(l.key, { description: e.target.value })}
+                        />
+                      </label>
                       {item && (
                         <div className="mt-1 text-xs text-muted-foreground">
                           {VAT_TYPE_LABEL[item.vat_type] ?? "면세"}
