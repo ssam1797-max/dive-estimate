@@ -7,7 +7,7 @@ export { partnerNorm, planPartner, type PartnerPlan } from "@/lib/erp/idcmap-pla
 /**
  * IDC맵(idcmap.kr) 강사 주문 매입·매출 가져오기 (DB 00035 · IDC맵 0081 pro_ledger)
  *
- * IDC맵이 주문에서 생긴 거래를 한 줄씩 쌓아 두면(입금 확인 = 매출 + 입금, 발주 = 매입, 환불 = 반품 + 출금)
+ * IDC맵이 주문에서 생긴 거래를 한 줄씩 쌓아 두면(입금 확인 = 매출 + 입금, 발주 = 매입, 환불 = 반품 + 출금, 공급처 송금 = 출금)
  * 여기서 가져와 전표를 쓴다. 매월 1일 자동(netlify/functions/idcmap-import-monthly.mts) + [IDC맵에서 가져오기] 버튼.
  * - 금액은 부가세 포함, 품목은 모두 면세 → 전표 줄 부가세 0
  * - 반품(sale_return)은 '매출' 전표에 음수 줄로 (반품 배송비는 + 줄)
@@ -47,7 +47,7 @@ export const IDCMAP_KIND_LABEL: Record<IdcmapEvent["kind"], string> = {
   receipt: "입금",
   purchase: "매입",
   sale_return: "반품(매출 −)",
-  payment: "출금(환불)",
+  payment: "출금(환불·송금)",
 };
 
 type Link = { url: string; publishable_key: string; token: string };
