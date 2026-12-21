@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { createIdcmapPartnerAction, importIdcmapAction, linkIdcmapItemAction, linkIdcmapPartnerAction } from "@/lib/erp/idcmap-actions";
 
 /** [IDC맵에서 가져오기] */
@@ -58,6 +59,10 @@ export function IdcmapPartnerLink({
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const candidateIds = new Set((candidates ?? []).map((c) => c.id));
+  const partnerOptions: ComboboxOption[] = [
+    ...(candidates ?? []).map((p) => ({ value: String(p.id), label: `${p.name} (#${p.id})`, group: "같은 이름", rank: 0 })),
+    ...partners.filter((p) => !candidateIds.has(p.id)).map((p) => ({ value: String(p.id), label: p.name, group: candidates?.length ? "전체" : undefined })),
+  ];
   const run = (fn: () => Promise<{ ok: boolean; error: string | null }>) =>
     start(async () => {
       const r = await fn();
@@ -66,27 +71,16 @@ export function IdcmapPartnerLink({
     });
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <select value={value} onChange={(e) => setValue(e.target.value)} className="h-8 max-w-72 rounded-md border bg-background px-2 text-sm" aria-label="연결할 거래처">
-        <option value="">기존 거래처 고르기…</option>
-        {candidates && candidates.length > 0 && (
-          <optgroup label="같은 이름">
-            {candidates.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} (#{p.id})
-              </option>
-            ))}
-          </optgroup>
-        )}
-        <optgroup label="전체">
-          {partners
-            .filter((p) => !candidateIds.has(p.id))
-            .map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-        </optgroup>
-      </select>
+      {/* 이름(초성)으로 찾아 고르기 — 같은 이름 거래처는 맨 위 '같은 이름' 묶음 */}
+      <Combobox
+        options={partnerOptions}
+        value={value}
+        onChange={setValue}
+        placeholder="기존 거래처 고르기…"
+        searchPlaceholder="거래처 이름 검색 (초성 가능)"
+        emptyMessage="찾는 거래처가 없어요."
+        className="w-72 max-w-full"
+      />
       <Button type="button" size="sm" variant="outline" disabled={pending || !value} onClick={() => run(() => linkIdcmapPartnerAction(idcmapKey, Number(value)))}>
         연결
       </Button>
@@ -157,14 +151,16 @@ export function IdcmapItemLink({ idcmapKey, items, linked = false }: { idcmapKey
   }
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <select value={value} onChange={(e) => setValue(e.target.value)} className="h-8 max-w-72 rounded-md border bg-background px-2 text-sm" aria-label="연결할 품목">
-        <option value="">기존 품목 고르기…</option>
-        {(items ?? []).map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </select>
+      {/* 품목 이름(초성)으로 찾아 고르기 */}
+      <Combobox
+        options={(items ?? []).map((p) => ({ value: String(p.id), label: p.name }))}
+        value={value}
+        onChange={setValue}
+        placeholder="기존 품목 고르기…"
+        searchPlaceholder="품목 이름 검색 (예: 서비스키트, ㅅㅂㅅㅋㅌ)"
+        emptyMessage="찾는 품목이 없어요."
+        className="w-80 max-w-full"
+      />
       <Button type="button" size="sm" variant="outline" disabled={pending || !value} onClick={() => run(Number(value))}>
         연결
       </Button>
