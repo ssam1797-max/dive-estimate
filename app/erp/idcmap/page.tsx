@@ -26,7 +26,7 @@ export default async function IdcmapImportPage() {
       <div>
         <h1 className="text-xl font-semibold">IDC맵 강사 주문 가져오기</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          IDC맵(idcmap.kr) 강사 전용 주문에서 생긴 거래를 전표로 가져와요 — 입금 확인 = 매출 + 입금, 발주 완료 = 매입, 환불 완료 = 반품(매출 −) + 출금. 금액은 부가세 포함·면세(부가세 0).
+          IDC맵(idcmap.kr) 강사 전용 주문에서 생긴 거래를 전표로 가져와요 — 입금 확인 = 매출 + 입금, 발주 완료 = 매입, 환불 완료 = 반품(매출 −) + 출금, 공급처 송금 기록 = 그 공급처 출금. 금액은 부가세 포함·면세(부가세 0).
           매월 1일 오전 9시에 자동으로 가져오고, 아래 버튼으로 언제든 가져올 수 있어요. 같은 거래는 두 번 들어가지 않아요.
         </p>
       </div>
