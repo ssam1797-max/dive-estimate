@@ -109,7 +109,7 @@ export function VoucherForm({
   const [error, setError] = React.useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   // 매출·견적에서 단가를 매입가보다 낮게 고쳤을 때 확인 창
-  const [lowPrice, setLowPrice] = React.useState<{ key: number; prev: number; price: number; cost: number } | null>(null);
+  const [lowPrice, setLowPrice] = React.useState<{ key: number; prev: number; price: number; cost: number; prevAmount?: number } | null>(null);
   const lowPriceOkRef = React.useRef(false);
 
   // 전표 입력 중 새로 등록한 거래처(서버 새로고침 전에도 바로 고를 수 있게)
@@ -241,6 +241,11 @@ export function VoucherForm({
         if (l.key !== key) return l;
         const next = { ...l, ...patch };
         if ("qty" in patch || "unit_price" in patch) next.amount = Math.round(next.qty * next.unit_price);
+        // 공급가를 직접 적으면 단가 = 공급가 ÷ 수량 (거래처 원장 합계에 맞출 때). 적은 공급가는 그대로 둔다
+        else if ("amount" in patch && next.qty !== 0) {
+          next.unit_price = unitPriceFromAmount(next.amount, next.qty);
+          next.priceManual = true;
+        }
         if (!next.vatManual && ("qty" in patch || "unit_price" in patch || "amount" in patch || "item_id" in patch)) {
           const vt = next.item_id ? (itemById.get(next.item_id)?.vat_type ?? 1) : 1;
           next.vat = vatFor(vt, next.amount);
@@ -700,6 +705,14 @@ export function VoucherForm({
                         onChange={(v) => updateLine(l.key, { amount: v })}
                         inputRef={navRef(`amount-${l.key}`)}
                         onKeyDown={enterTo(l.key, "save")}
+                        onCommit={(prevAmount, nextAmount) => {
+                          const cost = item?.purchase_price ?? 0;
+                          if (kind === "purchase" || !item || cost <= 0 || l.qty === 0 || nextAmount === prevAmount) return;
+                          const price = unitPriceFromAmount(nextAmount, l.qty);
+                          if (price < cost) {
+                            setLowPrice({ key: l.key, prev: unitPriceFromAmount(prevAmount, l.qty), price, cost, prevAmount });
+                          }
+                        }}
                         className="w-32"
                       />
                     </td>
@@ -894,7 +907,9 @@ export function VoucherForm({
         onOpenChange={(o) => {
           if (o) return;
           // [계속]이 아니라 취소·닫기로 닫으면 원래 단가로 되돌린다
-          if (!lowPriceOkRef.current && lowPrice) updateLine(lowPrice.key, { unit_price: lowPrice.prev });
+          if (!lowPriceOkRef.current && lowPrice) {
+            updateLine(lowPrice.key, lowPrice.prevAmount != null ? { amount: lowPrice.prevAmount } : { unit_price: lowPrice.prev });
+          }
           lowPriceOkRef.current = false;
           setLowPrice(null);
         }}
@@ -933,6 +948,11 @@ function BalanceCell({ label, v, signed, strong }: { label: string; v: number; s
       </dd>
     </div>
   );
+}
+
+/** 공급가 ÷ 수량. 나누어떨어지지 않으면 소수 둘째 자리까지 */
+function unitPriceFromAmount(amount: number, qty: number): number {
+  return Math.round((amount / qty) * 100) / 100;
 }
 
 /** 매입은 매입가, 매출·견적은 거래처 단가 등급의 판매가 */
