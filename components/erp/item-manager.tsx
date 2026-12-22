@@ -36,7 +36,7 @@ export const EMPTY_ITEM: ItemInput = {
   aliases: [],
 };
 
-export function ItemManager({ items, groups }: { items: ItemWithStock[]; groups: ItemGroup[] }) {
+export function ItemManager({ items, groups, history }: { items: ItemWithStock[]; groups: ItemGroup[]; history?: PriceHistoryEntry[] }) {
   const [q, setQ] = React.useState("");
   const [group, setGroup] = React.useState<string>("");
   const [onlyStock, setOnlyStock] = React.useState(false);
@@ -147,6 +147,7 @@ export function ItemManager({ items, groups }: { items: ItemWithStock[]; groups:
               initial={editing}
               groups={groups}
               currentStock={editing.id ? (items.find((x) => x.id === editing.id)?.stock ?? null) : null}
+              history={history}
               onDone={() => setEditing(null)}
             />
           </DialogContent>
