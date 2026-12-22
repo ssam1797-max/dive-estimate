@@ -235,6 +235,50 @@ export function recentPrices(data: ErpData, excludeVoucherId?: number): RecentPr
   return out;
 }
 
+/** 전표를 쓰면서 찾아보는 지난 매입·매출 줄 (최근 날짜부터) */
+export type PriceHistoryEntry = {
+  id: number;
+  kind: "sale" | "purchase";
+  date: string;
+  partner: string | null;
+  item_id: number | null;
+  name: string;
+  description: string;
+  qty: number;
+  price: number;
+  /** 검색 대상: 품목명·규격·별칭·비고·거래처 */
+  search: string;
+};
+
+export function priceHistory(data: ErpData, excludeVoucherId?: number): PriceHistoryEntry[] {
+  const vById = new Map(data.vouchers.map((v) => [v.id, v]));
+  const itemById = new Map(data.items.map((i) => [i.id, i]));
+  const partnerName = new Map(data.partners.map((p) => [p.id, p.name]));
+  const out: PriceHistoryEntry[] = [];
+  for (const l of data.lines) {
+    const v = vById.get(l.voucher_id);
+    if (!v || v.id === excludeVoucherId || (v.kind !== "sale" && v.kind !== "purchase")) continue;
+    const item = l.item_id != null ? itemById.get(l.item_id) : undefined;
+    const name = item?.name ?? l.description ?? "";
+    if (!name) continue;
+    const description = item ? (l.description ?? "") : "";
+    const partner = v.partner_id != null ? (partnerName.get(v.partner_id) ?? null) : null;
+    out.push({
+      id: l.id,
+      kind: v.kind,
+      date: v.voucher_date,
+      partner,
+      item_id: l.item_id,
+      name,
+      description,
+      qty: Number(l.qty),
+      price: Number(l.unit_price),
+      search: [name, item?.spec, ...(item?.aliases ?? []), description, partner].filter(Boolean).join(" "),
+    });
+  }
+  return out.sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
+}
+
 /** 매출↔매입 가져오기용: 최근에 입력한 매출·매입 전표와 그 품목 줄 */
 export type RecentVoucher = {
   id: number;

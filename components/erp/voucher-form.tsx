@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { EMPTY_ITEM, ItemForm } from "@/components/erp/item-manager";
 import { PartnerForm } from "@/components/erp/partner-form";
 import { CopyFromRecent, type CopiedLine } from "@/components/erp/copy-from-recent";
+import { PriceHistory, brandOf } from "@/components/erp/price-history";
 import { cn } from "@/lib/utils";
 import { addItemAliasAction, convertEstimateAction, deleteVoucherAction, saveVoucherAction } from "@/lib/erp/actions";
 import { isLowStock, partnerDelta, salePriceFor, vatFor } from "@/lib/erp/compute";
@@ -29,7 +30,7 @@ import {
   type VoucherInput,
   type VoucherKind,
 } from "@/lib/erp/types";
-import type { ItemWithStock, PartnerWithBalance, RecentPrices, RecentVoucher } from "@/lib/erp/compute";
+import type { ItemWithStock, PartnerWithBalance, PriceHistoryEntry, RecentPrices, RecentVoucher } from "@/lib/erp/compute";
 
 /** priceManual: 단가를 직접 고쳤으면 true — 거래처를 바꿔도 단가를 다시 매기지 않는다 */
 type Line = VoucherInput["lines"][number] & { key: number; vatManual: boolean; priceManual: boolean };
@@ -42,6 +43,8 @@ export type VoucherFormProps = {
   recent?: RecentPrices;
   /** 매출↔매입 가져오기용 최근 전표 */
   recentVouchers?: RecentVoucher[];
+  /** 전표를 쓰면서 찾아보는 지난 매입·매출 */
+  history?: PriceHistoryEntry[];
   initial?: VoucherInput & { id: number; voucher_no: number; source_voucher_id: number | null };
   /** 이 견적에서 전환된 전표들(견적 화면에서 링크로 보여준다) */
   derived?: { id: number; kind: VoucherKind; voucher_date: string }[];
@@ -74,6 +77,7 @@ export function VoucherForm({
   groups,
   recent = {},
   recentVouchers = [],
+  history = [],
   initial,
   derived = [],
   defaultDate,
@@ -133,6 +137,9 @@ export function VoucherForm({
     );
   }, [itemsProp, extraItems, extraAliases]);
   const [newItem, setNewItem] = React.useState<{ lineKey: number; name: string } | null>(null);
+
+  // 지난 거래 창을 연 줄 — 창을 여닫아도 쓰던 전표는 그대로 남는다
+  const [historyKey, setHistoryKey] = React.useState<number | null>(null);
 
   const itemized = ITEMIZED_KINDS.includes(kind);
   const itemById = React.useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
@@ -292,6 +299,18 @@ export function VoucherForm({
       return next[next.length - 1].key === key ? [...next, emptyLine()] : next;
     });
   };
+
+  /** 지난 거래에서 고른 단가를 줄에 넣는다. 품목이 비어 있던 줄이면 품목까지 */
+  const pickHistory = (key: number, e: PriceHistoryEntry) => {
+    const line = lines.find((l) => l.key === key);
+    const item = e.item_id != null ? itemById.get(e.item_id) : undefined;
+    if (line && line.item_id == null && item) applyItem(key, item);
+    updateLine(key, { unit_price: e.price, priceManual: true });
+    setHistoryKey(null);
+    focusField(key, "qty");
+  };
+  const historyLine = historyKey != null ? lines.find((l) => l.key === historyKey) : undefined;
+  const historyItemName = (historyLine?.item_id ? itemById.get(historyLine.item_id)?.name : null) ?? "";
 
   /** 최근 매출(매입) 전표에서 체크한 줄을 지금 전표 끝(빈 줄 자리)에 붙인다 */
   const copyLines = (picked: CopiedLine[]) => {
@@ -674,6 +693,13 @@ export function VoucherForm({
                           </button>
                         );
                       })()}
+                      <button
+                        type="button"
+                        onClick={() => setHistoryKey(l.key)}
+                        className="mt-1 block text-left text-xs text-sky-700 underline-offset-2 hover:underline dark:text-sky-400"
+                      >
+                        지난 거래 찾아보기
+                      </button>
                     </td>
                     <td className="px-2 py-2">
                       <NumInput
@@ -848,6 +874,26 @@ export function VoucherForm({
         />
       )}
 
+      <Dialog open={historyLine != null} onOpenChange={(o) => !o && setHistoryKey(null)} widthClassName="max-w-2xl">
+        {historyLine && (
+          <DialogContent onClose={() => setHistoryKey(null)}>
+            <DialogHeader>
+              <DialogTitle>지난 거래 찾아보기</DialogTitle>
+            </DialogHeader>
+            <PriceHistory
+              key={historyLine.key}
+              entries={history}
+              initialQuery={historyItemName}
+              brand={brandOf(historyItemName)}
+              initialSide={kind === "purchase" ? "purchase" : "all"}
+              pickSide={kind === "purchase" ? "purchase" : "sale"}
+              pickLabel="단가 넣기"
+              onPick={(e) => pickHistory(historyLine.key, e)}
+            />
+          </DialogContent>
+        )}
+      </Dialog>
+
       <Dialog open={newPartner != null} onOpenChange={(o) => !o && setNewPartner(null)} widthClassName="max-w-2xl">
         {newPartner && (
           <DialogContent onClose={() => setNewPartner(null)}>
@@ -887,6 +933,7 @@ export function VoucherForm({
               initial={{ ...EMPTY_ITEM, name: newItem.name }}
               groups={groups}
               currentStock={null}
+              history={history}
               onDone={(id, saved) => {
                 const created: ItemWithStock = {
                   ...saved,

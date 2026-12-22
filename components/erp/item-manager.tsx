@@ -12,8 +12,9 @@ import { matchesKoreanSearch } from "@/lib/hangul";
 import { saveItemAction } from "@/lib/erp/actions";
 import { formatQty, formatWon } from "@/lib/erp/format";
 import { VAT_TYPE_LABEL, type ItemGroup, type ItemInput } from "@/lib/erp/types";
-import { isLowStock, type ItemWithStock } from "@/lib/erp/compute";
+import { isLowStock, type ItemWithStock, type PriceHistoryEntry } from "@/lib/erp/compute";
 import { cn } from "@/lib/utils";
+import { PriceHistory, brandOf } from "@/components/erp/price-history";
 
 export const EMPTY_ITEM: ItemInput = {
   sku: null,
@@ -159,16 +160,20 @@ export function ItemForm({
   initial,
   groups,
   currentStock,
+  history,
   onDone,
 }: {
   initial: ItemInput;
   groups: ItemGroup[];
   currentStock: number | null;
+  /** 있으면 매입가 칸 아래에서 지난 매입가를 찾아볼 수 있다(전표 입력 중 새 품목 등록) */
+  history?: PriceHistoryEntry[];
   onDone: (id: number, saved: ItemInput) => void;
 }) {
   const router = useRouter();
   const [f, setF] = React.useState<ItemInput>(initial);
   const [saving, setSaving] = React.useState(false);
+  const [showHistory, setShowHistory] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const set = <K extends keyof ItemInput>(k: K, v: ItemInput[K]) => setF((p) => ({ ...p, [k]: v }));
   const num = (s: string) => Number(s.replace(/,/g, "")) || 0;
@@ -250,6 +255,31 @@ export function ItemForm({
           className="text-right text-base tabular-nums sm:text-sm"
         />
       </label>
+      {history && (
+        <div className="flex flex-col gap-2 text-sm sm:col-span-2">
+          <button
+            type="button"
+            aria-expanded={showHistory}
+            onClick={() => setShowHistory((v) => !v)}
+            className="w-fit rounded-md border px-3 py-1.5 hover:bg-accent"
+          >
+            {showHistory ? "지난 매입가 닫기" : "지난 매입가 찾아보기"}
+          </button>
+          {showHistory && (
+            <PriceHistory
+              entries={history}
+              initialQuery={brandOf(f.name)}
+              initialSide="purchase"
+              pickSide="purchase"
+              pickLabel="매입가로"
+              onPick={(e) => {
+                set("purchase_price", e.price);
+                setShowHistory(false);
+              }}
+            />
+          )}
+        </div>
+      )}
       <div className="flex flex-col gap-2 rounded-md border border-dashed p-3 text-sm sm:col-span-2">
         <span className="font-medium">견적 프로그램 장비 목록에서 소비자가 찾기</span>
         <div className="flex gap-2">
