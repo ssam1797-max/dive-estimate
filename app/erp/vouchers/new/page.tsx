@@ -1,6 +1,6 @@
 import { loadErpData } from "@/lib/erp/repo";
 import Link from "next/link";
-import { itemsWithStock, partnersWithBalance, recentPrices, recentVouchers, voucherTotals } from "@/lib/erp/compute";
+import { itemsWithStock, partnersWithBalance, priceHistory, recentPrices, recentVouchers, voucherTotals } from "@/lib/erp/compute";
 import { formatWon, todayKST } from "@/lib/erp/format";
 import { VOUCHER_KINDS, VOUCHER_KIND_LABEL, type VoucherKind } from "@/lib/erp/types";
 import { VoucherForm } from "@/components/erp/voucher-form";
@@ -34,6 +34,7 @@ export default async function NewVoucherPage({
       items={itemsWithStock(data)}
       recent={recentPrices(data)}
       recentVouchers={recentVouchers(data)}
+      history={priceHistory(data)}
         groups={data.groups}
       defaultDate={/^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : todayKST()}
       defaultKind={kind}
