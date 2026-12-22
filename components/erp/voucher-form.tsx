@@ -240,6 +240,12 @@ export function VoucherForm({
       prev.map((l) => {
         if (l.key !== key) return l;
         const next = { ...l, ...patch };
+        // 반품(수량이 마이너스)이면 단가는 +, 공급가는 − 로 맞춘다. 부호를 빼먹으면 잔액이 거꾸로 늘어난다
+        if (next.qty < 0) {
+          if ("unit_price" in patch) next.unit_price = Math.abs(next.unit_price);
+          if ("amount" in patch) next.amount = -Math.abs(next.amount);
+          if ("qty" in patch) next.unit_price = Math.abs(next.unit_price);
+        }
         if ("qty" in patch || "unit_price" in patch) next.amount = Math.round(next.qty * next.unit_price);
         // 공급가를 직접 적으면 단가 = 공급가 ÷ 수량 (거래처 원장 합계에 맞출 때). 적은 공급가는 그대로 둔다
         else if ("amount" in patch && next.qty !== 0) {
