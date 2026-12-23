@@ -147,6 +147,9 @@ export type ReturnCase = {
   courier: string | null;
   tracking_no: string | null;
   note: string | null;
+  /** IDC맵에서 넘어온 건 (00041) — IDC맵에서만 고친다 */
+  idcmap_refund_id?: string | null;
+  idcmap_order_no?: string | null;
 };
 
 export type ErpData = {

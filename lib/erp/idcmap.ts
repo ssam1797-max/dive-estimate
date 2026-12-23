@@ -10,6 +10,7 @@ export { partnerNorm, planPartner, type PartnerPlan } from "@/lib/erp/idcmap-pla
  * IDC맵이 주문에서 생긴 거래를 한 줄씩 쌓아 두면(입금 확인 = 매출 + 입금, 발주 = 매입, 환불 = 반품 + 출금, 공급처 송금 = 출금)
  * 여기서 가져와 전표를 쓴다. 매월 1일 자동(netlify/functions/idcmap-import-monthly.mts) + [IDC맵에서 가져오기] 버튼.
  * - 금액은 부가세 포함, 품목은 모두 면세 → 전표 줄 부가세 0
+ * - 교환·반품(IDC맵 0098): 같은 refund_id 의 손님(sale_return)·매입처(purchase −/+) 전표를 acct_returns 한 건으로 묶음 (00041)
  * - 반품(sale_return)은 '매출' 전표에 음수 줄로 (반품 배송비는 + 줄)
  * - 장비 매입 원가는 IDC맵에 없어서, 여기 장비 원가(equipment.price_cost)로 채움. 그것도 없으면 0 + 메모 '원가 확인 필요'
  * - 전표 legacy_key = 'idcmap:<기록 이름>' → 두 번 들어가지 않음
@@ -25,6 +26,8 @@ export type IdcmapLine = {
   code?: string | null;
   equipment_id?: string | null;
   cost_unknown?: boolean;
+  /** 매입처 반품: 원래 매입 기록 이름 — 그 매입 전표의 단가로 돌려보냄 */
+  cost_ref?: string;
 };
 
 export type IdcmapEvent = {
@@ -33,6 +36,18 @@ export type IdcmapEvent = {
   kind: "sale" | "receipt" | "purchase" | "sale_return" | "payment";
   event_date: string;
   order_no: string;
+  order_id?: string | null;
+  refund_id?: string | null;
+  /** 교환·반품 기록 (손님 쪽 sale_return 에만) */
+  meta?: {
+    type?: "return" | "exchange";
+    reason?: string | null;
+    payer?: "customer" | "me" | "supplier" | null;
+    fee?: number;
+    address?: string | null;
+    carrier?: string | null;
+    tracking?: string | null;
+  } | null;
   partner_type: "instructor" | "supplier";
   partner_key: string;
   partner_name: string;
@@ -46,7 +61,7 @@ export const IDCMAP_KIND_LABEL: Record<IdcmapEvent["kind"], string> = {
   sale: "매출",
   receipt: "입금",
   purchase: "매입",
-  sale_return: "반품(매출 −)",
+  sale_return: "반품·교환",
   payment: "출금(환불·송금)",
 };
 
@@ -190,6 +205,56 @@ export async function createPartnerForKey(idcmapKey: string) {
   return createPartner(supabase, e);
 }
 
+/** 교환·반품 전표를 한 건(acct_returns)으로 묶기. 여러 번 불러도 결과가 같음. 돈(입금·출금)은 묶지 않음 */
+async function linkReturn(supabase: Admin, e: IdcmapEvent, voucherId: number) {
+  if (!e.refund_id || (e.kind !== "sale_return" && e.kind !== "purchase")) return;
+  const find = await supabase.from("acct_returns").select("id").eq("idcmap_refund_id", e.refund_id).maybeSingle();
+  if (find.error) throw new Error(`교환·반품 조회 실패: ${find.error.message}`);
+  let id = find.data?.id as number | undefined;
+  if (!id) {
+    const m = e.meta ?? {};
+    // 원래 매출 전표 (IDC맵 주문의 매출 기록)
+    const { data: src } = e.order_id
+      ? await supabase.from("acct_vouchers").select("id").like("legacy_key", `idcmap:sale:${e.order_id}%`).order("id", { ascending: false }).limit(1)
+      : { data: null };
+    const { data, error } = await supabase
+      .from("acct_returns")
+      .insert({
+        idcmap_refund_id: e.refund_id,
+        idcmap_order_no: e.order_no,
+        source_voucher_id: src?.[0]?.id ?? null,
+        type: m.type ?? "return",
+        return_date: e.event_date,
+        status: "done",
+        reason: m.reason ?? null,
+        shipping_payer: m.fee ? (m.payer ?? null) : null,
+        shipping_fee: m.fee ?? 0,
+        // 고객·매입처 부담은 전표 줄에 이미 들어 있음
+        shipping_settled: Boolean(m.fee) && (m.payer === "customer" || m.payer === "supplier"),
+        address: m.address ?? null,
+        courier: m.carrier ?? null,
+        tracking_no: m.tracking ?? null,
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(`교환·반품 묶기 실패 (${e.event_key}): ${error.message}`);
+    id = data.id as number;
+  }
+  const { error } = await supabase.from("acct_vouchers").update({ return_id: id }).eq("id", voucherId);
+  if (error) throw new Error(`교환·반품 연결 실패 (${e.event_key}): ${error.message}`);
+}
+
+/** 원래 매입 전표에 적힌 그 품목의 단가 (IDC맵에서 넘어온 뒤 장부에서 고쳤으면 고친 단가) */
+async function originalCost(supabase: Admin, costRef: string, itemId: number | null): Promise<number | null> {
+  const { data: v } = await supabase.from("acct_vouchers").select("id").eq("legacy_key", `idcmap:${costRef}`).maybeSingle();
+  if (!v) return null;
+  let q = supabase.from("acct_voucher_lines").select("unit_price").eq("voucher_id", v.id).gt("qty", 0);
+  if (itemId != null) q = q.eq("item_id", itemId);
+  const { data } = await q.order("line_no").limit(1);
+  const price = Number(data?.[0]?.unit_price ?? 0);
+  return price > 0 ? price : null;
+}
+
 type PartnerCtx = Awaited<ReturnType<typeof loadPartnerContext>>;
 
 /** 가져오기용: 찾거나(①~③, 찾으면 연결표에 추가) 만들거나(④). 같은 이름 2곳 이상이면 held */
@@ -231,6 +296,7 @@ export async function importPending(mode: "manual" | "auto") {
       const legacy = `idcmap:${e.event_key}`;
       const { data: existing } = await supabase.from("acct_vouchers").select("id").eq("legacy_key", legacy).maybeSingle();
       if (existing) {
+        await linkReturn(supabase, e, Number(existing.id));
         await idcmapRpc(link, "pro_ledger_mark_imported", { p_rows: [{ id: e.id, voucher_id: existing.id }] });
         result.skipped++;
         continue;
@@ -254,7 +320,11 @@ export async function importPending(mode: "manual" | "auto") {
         const qty = Number(l.qty) || 0;
         let unit = Number(l.unit_price) || 0;
         let amount = Number(l.amount) || 0;
-        if (l.cost_unknown) {
+        const refCost = l.cost_ref ? await originalCost(supabase, l.cost_ref, item?.id ?? null) : null;
+        if (refCost != null) {
+          unit = refCost;
+          amount = Math.round(refCost * qty);
+        } else if (l.cost_unknown) {
           // 매입 단가: 그 품목의 직전 매입 단가 → 품목 매입가 → 견적 프로그램 원가(예외 할인율 > 원가 입력값 > 브랜드 원가 할인율)
           //           → 없으면 0 + '원가 확인 필요'
           const last = item ? lastPurchase.get(item.id)?.price : null;
@@ -271,7 +341,7 @@ export async function importPending(mode: "manual" | "auto") {
         lines.push({ line_no: i + 1, item_id: item?.id ?? null, description, qty, unit_price: unit, amount: Math.round(amount), vat: 0 });
       }
       const kind = e.kind === "sale_return" ? "sale" : e.kind;
-      const memo = [`IDC맵 ${e.order_no}`, e.memo, e.kind === "sale_return" ? "반품" : null, costMissing ? "원가 확인 필요" : null].filter(Boolean).join(" · ");
+      const memo = [`IDC맵 ${e.order_no}`, e.memo, costMissing ? "원가 확인 필요" : null].filter(Boolean).join(" · ");
 
       const { data: vid, error } = await supabase.rpc("acct_save_voucher", {
         p: { id: null, voucher_date: e.event_date, kind, partner_id: partner.id, card_partner_id: null, memo, source_voucher_id: null, lines },
@@ -280,6 +350,7 @@ export async function importPending(mode: "manual" | "auto") {
       const voucherId = Number(vid);
       const { error: keyError } = await supabase.from("acct_vouchers").update({ legacy_key: legacy }).eq("id", voucherId);
       if (keyError) throw new Error(`전표 표시 실패 (${e.event_key}): ${keyError.message}`);
+      await linkReturn(supabase, e, voucherId);
       await idcmapRpc(link, "pro_ledger_mark_imported", { p_rows: [{ id: e.id, voucher_id: voucherId }] });
       result.imported++;
       // 같은 가져오기 안에서 뒤에 오는 매입도 방금 단가를 '직전 매입 단가'로

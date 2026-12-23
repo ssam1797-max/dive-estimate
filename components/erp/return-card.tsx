@@ -10,7 +10,7 @@ import { KindBadge } from "@/components/erp/kind-badge";
 import { actionErrorText } from "@/lib/erp/action-error";
 import { deleteReturnAction, updateReturnAction } from "@/lib/erp/actions";
 import { formatDate, formatWon } from "@/lib/erp/format";
-import { PAYER_LABEL, statusLabel, type ReturnView, type ReturnVoucherView } from "@/lib/erp/returns";
+import { idcmapOrderUrl, PAYER_LABEL, statusLabel, type ReturnView, type ReturnVoucherView } from "@/lib/erp/returns";
 import type { ReturnStatus } from "@/lib/erp/types";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +58,11 @@ export function ReturnCard({ view: r, currentId }: { view: ReturnView; currentId
     <section aria-label={`${r.type === "exchange" ? "교환" : "반품"} ${r.return_date}`} className="rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <b>{r.type === "exchange" ? "교환" : "반품"} · {formatDate(r.return_date)}</b>
+        {r.idcmap_refund_id ? (
+          <a href={idcmapOrderUrl(r.idcmap_order_no)} target="_blank" rel="noreferrer" className="text-xs text-primary underline underline-offset-2">
+            IDC맵에서 처리한 건 ({r.idcmap_order_no})
+          </a>
+        ) : (
         <div className="flex flex-wrap gap-1" role="group" aria-label="진행 상태">
           {(["open", "received", "done"] as ReturnStatus[]).map((s) => (
             <button
@@ -72,9 +77,10 @@ export function ReturnCard({ view: r, currentId }: { view: ReturnView; currentId
             </button>
           ))}
         </div>
+        )}
         <div className="ml-auto flex gap-1">
           <Button variant="ghost" size="sm" onClick={() => setEditing((x) => !x)}>{editing ? "닫기" : "송장·메모 고치기"}</Button>
-          <Button variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => setConfirm(true)}>취소하기</Button>
+          {!r.idcmap_refund_id && <Button variant="ghost" size="sm" className="text-destructive" disabled={busy} onClick={() => setConfirm(true)}>취소하기</Button>}
         </div>
       </div>
       <ul className="mt-2 space-y-1">
