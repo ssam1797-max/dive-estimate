@@ -194,6 +194,7 @@ export async function createReturn(input: ReturnInput): Promise<number> {
   const data = await loadErpData();
   const ctx = returnContext(data, input.source_voucher_id);
   if (!ctx) throw new Error("매출·매입 전표만 교환·반품할 수 있어요.");
+  if (ctx.source.idcmap != null) throw new Error("IDC맵 주문에서 온 전표예요. IDC맵에서 교환·반품을 처리하면 장부로 자동으로 넘어와요.");
   const { vouchers, settled } = buildReturnVouchers(ctx, input);
   const ret = {
     source_voucher_id: input.source_voucher_id,
@@ -256,6 +257,8 @@ export async function deleteReturn(id: number): Promise<void> {
     return;
   }
   const supabase = await createAdminClient();
+  const { data: row } = await supabase.from("acct_returns").select("idcmap_refund_id").eq("id", id).maybeSingle();
+  if (row?.idcmap_refund_id) throw new Error("IDC맵에서 온 건이라 장부에서 취소할 수 없어요.");
   const { error } = await supabase.from("acct_returns").delete().eq("id", id);
   if (error) throw new Error(`교환·반품 취소 실패: ${error.message}`);
 }

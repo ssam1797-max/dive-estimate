@@ -21,6 +21,16 @@ export function statusLabel(kind: VoucherKind | undefined, type: ReturnType_, s:
   return sale ? "반품 받는 중" : "반품 보냄";
 }
 
+/** IDC맵 주문에서 온 전표면 주문번호(못 찾으면 빈 글자), 아니면 null */
+export function idcmapOrderNo(v: { legacy_key: string | null; memo: string | null }): string | null {
+  if (!v.legacy_key?.startsWith("idcmap:")) return null;
+  return /IDC맵 ([A-Za-z]\d{6}-\d+)/.exec(v.memo ?? "")?.[1] ?? "";
+}
+
+/** IDC맵 주문 관리에서 그 주문 열기 */
+export const idcmapOrderUrl = (orderNo: string | null | undefined) =>
+  `https://idcmap.kr/admin/pro-orders${orderNo ? `?order=${encodeURIComponent(orderNo)}` : ""}`;
+
 const SHIPPING_TEXT = "교환·반품 택배비";
 
 export type ReturnInput = {
@@ -59,7 +69,7 @@ export type ReturnableLine = {
 };
 
 export type ReturnContext = {
-  source: { id: number; kind: "sale" | "purchase"; voucher_date: string; voucher_no: number; partner_id: number; partner: string };
+  source: { id: number; kind: "sale" | "purchase"; voucher_date: string; voucher_no: number; partner_id: number; partner: string; idcmap: string | null };
   lines: ReturnableLine[];
   /** 품목별 과세 구분 */
   vatTypes: Record<number, number>;
@@ -116,6 +126,7 @@ export function returnContext(data: ErpData, voucherId: number): ReturnContext |
       voucher_no: v.voucher_no,
       partner_id: v.partner_id,
       partner: data.partners.find((p) => p.id === v.partner_id)?.name ?? "",
+      idcmap: idcmapOrderNo(v),
     },
     lines,
     vatTypes: Object.fromEntries(data.items.map((i) => [i.id, i.vat_type])),
