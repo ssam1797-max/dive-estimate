@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { href: "/erp", label: "현황" },
   { href: "/erp/vouchers", label: "전표" },
+  { href: "/erp/returns", label: "교환·반품" },
   { href: "/erp/partners", label: "거래처" },
   { href: "/erp/reports/partner-ledger", label: "거래처원장" },
   { href: "/erp/items", label: "품목·재고" },

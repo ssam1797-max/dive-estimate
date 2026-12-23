@@ -3,6 +3,7 @@ import { readFileSync } from "fs";
 import { isMockMode } from "@/lib/db/is-mock";
 import { createAdminClient } from "@/lib/supabase/server";
 import { nextVoucherNo, vatFor } from "@/lib/erp/compute";
+import { buildReturnVouchers, returnContext, type ReturnInput } from "@/lib/erp/returns";
 import { buildSampleData } from "@/lib/erp/sample-data";
 import type {
   ErpData,
@@ -10,6 +11,7 @@ import type {
   ItemInput,
   Partner,
   PartnerInput,
+  ReturnCase,
   Voucher,
   VoucherInput,
   VoucherKind,
@@ -52,6 +54,7 @@ function normalize(raw: ErpData): ErpData {
       amount: num(l.amount),
       vat: num(l.vat),
     })),
+    returns: (raw.returns ?? []).map((r) => ({ ...r, shipping_fee: num(r.shipping_fee) })),
   };
 }
 
@@ -101,14 +104,15 @@ async function selectAll<T>(table: string, columns = "*"): Promise<T[]> {
 // ---------------------------------------------------------------- Public API
 export async function loadErpData(): Promise<ErpData> {
   if (isMockMode()) return structuredClone(mockStore().data);
-  const [partners, groups, items, vouchers, lines] = await Promise.all([
+  const [partners, groups, items, vouchers, lines, returns] = await Promise.all([
     selectAll<Partner>("acct_partners"),
     selectAll<{ id: number; legacy_code: number | null; name: string }>("acct_item_groups"),
     selectAll<Item>("acct_items"),
     selectAll<Voucher>("acct_vouchers"),
     selectAll<VoucherLine>("acct_voucher_lines"),
+    selectAll<ReturnCase>("acct_returns"),
   ]);
-  return normalize({ partners, groups, items, vouchers, lines });
+  return normalize({ partners, groups, items, vouchers, lines, returns });
 }
 
 function cleanLines(input: VoucherInput) {
@@ -183,6 +187,77 @@ export async function deleteVoucher(id: number): Promise<void> {
   const supabase = await createAdminClient();
   const { error } = await supabase.from("acct_vouchers").delete().eq("id", id);
   if (error) throw new Error(`전표 삭제 실패: ${error.message}`);
+}
+
+/** 교환·반품: 원래 전표는 그대로 두고 마이너스·새 물건 전표를 만들어 한 건으로 묶는다 */
+export async function createReturn(input: ReturnInput): Promise<number> {
+  const data = await loadErpData();
+  const ctx = returnContext(data, input.source_voucher_id);
+  if (!ctx) throw new Error("매출·매입 전표만 교환·반품할 수 있어요.");
+  const { vouchers, settled } = buildReturnVouchers(ctx, input);
+  const ret = {
+    source_voucher_id: input.source_voucher_id,
+    type: input.type,
+    return_date: input.return_date,
+    reason: input.reason.trim() || null,
+    shipping_payer: input.shipping_fee > 0 ? input.shipping_payer : null,
+    shipping_fee: input.shipping_fee,
+    shipping_settled: settled,
+    address: input.address.trim() || null,
+    courier: input.courier.trim() || null,
+    tracking_no: input.tracking_no.trim() || null,
+    note: input.note.trim() || null,
+  };
+  if (isMockMode()) {
+    const store = mockStore();
+    const id = store.seq++;
+    for (const v of vouchers) {
+      const vid = await saveVoucher(v);
+      store.data.vouchers.find((x) => x.id === vid)!.return_id = id;
+    }
+    store.data.returns.push({ id, status: "open", ...ret });
+    return id;
+  }
+  const supabase = await createAdminClient();
+  const { data: id, error } = await supabase.rpc("acct_create_return", {
+    p: { ret, vouchers: vouchers.map((v) => ({ ...v, memo: v.memo.trim() || null, lines: cleanLines(v) })) },
+  });
+  if (error) throw new Error(`교환·반품 저장 실패: ${error.message}`);
+  return Number(id);
+}
+
+export type ReturnPatch = Partial<Pick<ReturnCase, "status" | "address" | "courier" | "tracking_no" | "note">>;
+
+export async function updateReturn(id: number, patch: ReturnPatch): Promise<void> {
+  if (isMockMode()) {
+    const r = mockStore().data.returns.find((x) => x.id === id);
+    if (!r) throw new Error("교환·반품 기록을 찾을 수 없습니다.");
+    Object.assign(r, patch);
+    return;
+  }
+  const supabase = await createAdminClient();
+  const { data, error } = await supabase
+    .from("acct_returns")
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .select("id");
+  if (error) throw new Error(`교환·반품 수정 실패: ${error.message}`);
+  if (!data?.length) throw new Error("교환·반품 기록을 찾을 수 없습니다.");
+}
+
+/** 교환·반품 취소: 이 건으로 만들어진 전표까지 함께 지운다(FK cascade). 원래 전표는 그대로 */
+export async function deleteReturn(id: number): Promise<void> {
+  if (isMockMode()) {
+    const d = mockStore().data;
+    const ids = new Set(d.vouchers.filter((v) => v.return_id === id).map((v) => v.id));
+    d.lines = d.lines.filter((l) => !ids.has(l.voucher_id));
+    d.vouchers = d.vouchers.filter((v) => !ids.has(v.id));
+    d.returns = d.returns.filter((r) => r.id !== id);
+    return;
+  }
+  const supabase = await createAdminClient();
+  const { error } = await supabase.from("acct_returns").delete().eq("id", id);
+  if (error) throw new Error(`교환·반품 취소 실패: ${error.message}`);
 }
 
 /** 견적을 같은 내용의 매출/매입 전표로 복사한다(원본 견적은 그대로 남는다). */

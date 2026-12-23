@@ -52,6 +52,7 @@ export function buildSampleData(): ErpData {
     aliases: [],
   });
   return {
+    returns: [],
     partners: [
       partner(1, "예시 다이빙샵", "customer"),
       partner(2, "예시 장비 도매", "supplier"),
