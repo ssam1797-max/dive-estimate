@@ -349,6 +349,11 @@ function DayPanel({ day, month, list, savedId }: { day: string | null; month: st
                       {savedId === v.id && <span className="shrink-0 text-xs text-emerald-700 dark:text-emerald-400">저장됨</span>}
                     </Link>
                     <span className="shrink-0 text-sm tabular-nums">{formatWon(v.total)}</span>
+                    {(v.kind === "sale" || v.kind === "purchase") && v.total > 0 && (
+                      <Link href={`/erp/vouchers/${v.id}/return`} className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium hover:bg-accent">
+                        교환·반품
+                      </Link>
+                    )}
                     {v.memo && v.lines && v.lines.length > 0 && (
                       <p className="basis-full truncate pl-6 text-xs text-muted-foreground" title={v.memo}>
                         적요: {v.memo}

@@ -111,6 +111,8 @@ export type Voucher = {
   source_voucher_id: number | null;
   /** 실제로 입력(저장)한 시각 — 품목 '최근 사용' 순서에 씀 */
   created_at?: string | null;
+  /** 교환·반품 때문에 만들어진 전표면 그 건의 id */
+  return_id?: number | null;
 };
 
 export type VoucherLine = {
@@ -125,12 +127,35 @@ export type VoucherLine = {
   vat: number;
 };
 
+export type ReturnType_ = "return" | "exchange";
+export type ReturnStatus = "open" | "received" | "done";
+export type ShippingPayer = "customer" | "me" | "supplier";
+
+/** 교환·반품 한 건. 만들어진 전표는 Voucher.return_id 로 연결된다 */
+export type ReturnCase = {
+  id: number;
+  source_voucher_id: number | null;
+  type: ReturnType_;
+  return_date: string;
+  status: ReturnStatus;
+  reason: string | null;
+  shipping_payer: ShippingPayer | null;
+  shipping_fee: number;
+  /** 택배비를 거래처 잔액에 넣었는지 */
+  shipping_settled: boolean;
+  address: string | null;
+  courier: string | null;
+  tracking_no: string | null;
+  note: string | null;
+};
+
 export type ErpData = {
   partners: Partner[];
   groups: ItemGroup[];
   items: Item[];
   vouchers: Voucher[];
   lines: VoucherLine[];
+  returns: ReturnCase[];
 };
 
 /** 전표 저장 입력값(화면 → 서버). id 가 있으면 수정, 없으면 새로 만든다. */

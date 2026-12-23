@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getIsAdmin } from "@/lib/auth/admin-session";
 import { todayKST } from "@/lib/erp/format";
 import * as repo from "@/lib/erp/repo";
+import type { ReturnInput } from "@/lib/erp/returns";
 import {
   VOUCHER_KINDS,
   PARTNER_KINDS,
@@ -171,6 +172,47 @@ export async function changeLinePricesAction(changes: { voucherId: number; lineN
     const n = await repo.changeLinePrices(clean);
     revalidatePath("/erp", "layout");
     return { ok: true, id: n };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function createReturnAction(input: ReturnInput): Promise<ActionResult> {
+  try {
+    await guard();
+    if (!DATE_RE.test(input.return_date)) throw new Error("날짜를 확인해주세요.");
+    const id = await repo.createReturn(input);
+    revalidatePath("/erp", "layout");
+    return { ok: true, id };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function updateReturnAction(id: number, patch: repo.ReturnPatch): Promise<ActionResult> {
+  try {
+    await guard();
+    const text = (v: unknown) => String(v ?? "").trim() || null;
+    const clean: repo.ReturnPatch = {};
+    if (patch.status !== undefined) {
+      if (!["open", "received", "done"].includes(patch.status)) throw new Error("진행 상태가 올바르지 않습니다.");
+      clean.status = patch.status;
+    }
+    for (const k of ["address", "courier", "tracking_no", "note"] as const) if (patch[k] !== undefined) clean[k] = text(patch[k]);
+    await repo.updateReturn(Number(id), clean);
+    revalidatePath("/erp", "layout");
+    return { ok: true, id };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteReturnAction(id: number): Promise<ActionResult> {
+  try {
+    await guard();
+    await repo.deleteReturn(Number(id));
+    revalidatePath("/erp", "layout");
+    return { ok: true, id };
   } catch (e) {
     return fail(e);
   }

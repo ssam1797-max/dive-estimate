@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { requireAdmin } from "@/lib/auth/admin-session";
 import { loadErpData } from "@/lib/erp/repo";
 import { itemsWithStock, partnersWithBalance } from "@/lib/erp/compute";
+import { returnViews, PAYER_LABEL, statusLabel } from "@/lib/erp/returns";
 import { todayKST } from "@/lib/erp/format";
 import { PARTNER_KIND_LABEL, VAT_TYPE_LABEL, VOUCHER_KIND_LABEL } from "@/lib/erp/types";
 
@@ -133,11 +134,45 @@ export async function GET() {
     });
   }
 
-  for (const sheet of [ws, wp, wi]) {
+  const wr = wb.addWorksheet("교환·반품");
+  wr.columns = [
+    { header: "날짜", key: "date", width: 12 },
+    { header: "종류", key: "type", width: 8 },
+    { header: "상태", key: "status", width: 14 },
+    { header: "원래 전표", key: "source", width: 30 },
+    { header: "만든 전표", key: "made", width: 44 },
+    { header: "사유", key: "reason", width: 20 },
+    { header: "택배비 부담", key: "payer", width: 12 },
+    { header: "택배비", key: "fee", width: 10 },
+    { header: "반품 주소", key: "address", width: 36 },
+    { header: "택배사", key: "courier", width: 12 },
+    { header: "송장번호", key: "tracking", width: 18 },
+    { header: "메모", key: "note", width: 24 },
+  ];
+  const vText = (v: { voucher_date: string; voucher_no: number; kind: keyof typeof VOUCHER_KIND_LABEL; partner: string }) =>
+    `${v.voucher_date} ${v.voucher_no}번 ${VOUCHER_KIND_LABEL[v.kind]} ${v.partner}`;
+  for (const r of returnViews(data)) {
+    wr.addRow({
+      date: r.return_date,
+      type: r.type === "exchange" ? "교환" : "반품",
+      status: statusLabel(r.source?.kind, r.type, r.status),
+      source: r.source ? vText(r.source) : "",
+      made: r.vouchers.map(vText).join(" / "),
+      reason: r.reason,
+      payer: r.shipping_payer ? PAYER_LABEL[r.shipping_payer] : "",
+      fee: r.shipping_fee || "",
+      address: r.address,
+      courier: r.courier,
+      tracking: r.tracking_no,
+      note: r.note,
+    });
+  }
+
+  for (const sheet of [ws, wp, wi, wr]) {
     sheet.getRow(1).font = { bold: true };
     sheet.views = [{ state: "frozen", ySplit: 1 }];
     sheet.columns.forEach((c) => {
-      if (["price", "amount", "vat", "total", "balance", "buy", "sell", "sell_b", "sell_c", "consumer"].includes(String(c.key))) c.numFmt = "#,##0";
+      if (["price", "amount", "vat", "total", "balance", "buy", "sell", "sell_b", "sell_c", "consumer", "fee"].includes(String(c.key))) c.numFmt = "#,##0";
     });
   }
 

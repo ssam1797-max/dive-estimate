@@ -518,6 +518,14 @@ export function VoucherForm({
             >
               {initial.kind === "estimate" ? "견적서 출력·공유" : initial.kind === "sale" ? "거래명세서 출력·공유" : "출력·공유"}
             </Link>
+            {(initial.kind === "sale" || initial.kind === "purchase") && initial.lines.some((l) => l.qty > 0) && (
+              <Link
+                href={`/erp/vouchers/${initial.id}/return`}
+                className="inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium hover:bg-accent"
+              >
+                교환·반품
+              </Link>
+            )}
             {initial.kind === "estimate" && (
               <>
                 <Button variant="secondary" disabled={saving} onClick={() => convert("sale")}>매출로 전환</Button>

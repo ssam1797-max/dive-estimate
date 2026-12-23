@@ -9,6 +9,7 @@ import { RunningTable } from "@/components/erp/running-table";
 import { RowActions } from "@/components/erp/row-actions";
 import { partnerRunning } from "@/lib/erp/running";
 import { PartnerFilter } from "@/components/erp/partner-filter";
+import { returnBadges } from "@/lib/erp/returns";
 import { matchesKoreanSearch } from "@/lib/hangul";
 
 type Search = { kind?: string; from?: string; to?: string; partner?: string; q?: string };
@@ -24,6 +25,8 @@ export default async function VoucherListPage({ searchParams }: { searchParams: 
 
   const data = await loadErpData();
   const partnerName = new Map(data.partners.map((p) => [p.id, p.name]));
+  // 원래 전표 옆에 "교환 1건" 표시
+  const returned = returnBadges(data);
   const itemName = new Map(data.items.map((i) => [i.id, i.name]));
   const linesByVoucher = new Map<number, string[]>();
   const amountsByVoucher = new Map<number, number[]>();
@@ -212,6 +215,8 @@ export default async function VoucherListPage({ searchParams }: { searchParams: 
                     <td className="px-3 py-2 tabular-nums text-muted-foreground">{v.voucher_no}</td>
                     <td className="whitespace-nowrap px-3 py-2">
                       <KindBadge kind={v.kind} />
+                      {v.return_id && <span className="ml-1 text-xs text-muted-foreground">교환·반품</span>}
+                      {returned.has(v.id) && <span className="ml-1 text-xs font-medium text-rose-600 dark:text-rose-400">{returned.get(v.id)}</span>}
                     </td>
                     <td className="max-w-40 truncate px-3 py-2">
                       <Link href={`/erp/vouchers/${v.id}`} className="hover:underline">
@@ -227,7 +232,7 @@ export default async function VoucherListPage({ searchParams }: { searchParams: 
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatWon(v.vat)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums">{formatWon(v.total)}</td>
                     <td className="whitespace-nowrap px-2 py-1.5 text-right">
-                      <RowActions id={v.id} />
+                      <RowActions id={v.id} canReturn={(v.kind === "sale" || v.kind === "purchase") && v.supply + v.vat > 0} />
                     </td>
                   </tr>
                 );
