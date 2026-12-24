@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getIsAdmin } from "@/lib/auth/admin-session";
 import { todayKST } from "@/lib/erp/format";
+import { parseQty } from "@/lib/erp/line-qty";
 import * as repo from "@/lib/erp/repo";
 import type { ReturnInput } from "@/lib/erp/returns";
 import {
@@ -157,19 +158,28 @@ export async function deleteVouchersAction(ids: number[]): Promise<ActionResult>
   }
 }
 
-/** 현황 날짜 목록에서 단가만 바로 고치기 */
-export async function changeLinePricesAction(changes: { voucherId: number; lineNo: number; unitPrice: number }[]): Promise<ActionResult> {
+/** 현황 날짜 목록에서 단가·수량 바로 고치기 (바꾼 것만 보냄) */
+export async function changeLinesAction(changes: repo.LineChange[]): Promise<ActionResult> {
   try {
     await guard();
-    if (!Array.isArray(changes) || changes.length === 0) throw new Error("바꾼 단가가 없어요.");
+    if (!Array.isArray(changes) || changes.length === 0) throw new Error("바꾼 단가·수량이 없어요.");
     if (changes.length > 500) throw new Error("한 번에 500줄까지 고칠 수 있어요.");
     const clean = changes.map((c) => {
-      const unitPrice = Math.round(Number(c.unitPrice));
-      if (!Number.isInteger(Number(c.voucherId)) || !Number.isInteger(Number(c.lineNo)) || !Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 1_000_000_000)
-        throw new Error("단가를 확인해주세요.");
-      return { voucherId: Number(c.voucherId), lineNo: Number(c.lineNo), unitPrice };
+      const clean: repo.LineChange = { voucherId: Number(c.voucherId), lineNo: Number(c.lineNo) };
+      if (!Number.isInteger(clean.voucherId) || !Number.isInteger(clean.lineNo)) throw new Error("잘못된 요청입니다.");
+      if (c.unitPrice !== undefined) {
+        clean.unitPrice = Math.round(Number(c.unitPrice));
+        if (!Number.isFinite(clean.unitPrice) || clean.unitPrice < 0 || clean.unitPrice > 1_000_000_000) throw new Error("단가를 확인해주세요.");
+      }
+      if (c.qty !== undefined) {
+        const qty = parseQty(String(c.qty));
+        if (qty == null) throw new Error("수량을 확인해주세요.");
+        clean.qty = qty;
+      }
+      if (clean.unitPrice === undefined && clean.qty === undefined) throw new Error("바꾼 단가·수량이 없어요.");
+      return clean;
     });
-    const n = await repo.changeLinePrices(clean);
+    const n = await repo.changeLines(clean);
     revalidatePath("/erp", "layout");
     return { ok: true, id: n };
   } catch (e) {
