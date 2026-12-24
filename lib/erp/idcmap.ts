@@ -146,7 +146,7 @@ export async function previewImport() {
     events,
     linked: Object.fromEntries([...keyMap].map(([k, id]) => [k, byId.get(id)?.name ?? `#${id}`])),
     unlinked: list,
-    /** 같은 이름이 2곳 이상이라 가져올 때 건너뛸 거래 수 */
+    /** 같은 이름이 2곳 이상이거나 비슷한 이름이 있어, 고르기 전까지 건너뛸 거래 수 */
     held: list.filter((u) => u.plan.action === "ambiguous").reduce((n, u) => n + u.events, 0),
     partners: partners.filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, kind: p.kind })),
     newItems: [...newItems.values()],
@@ -257,11 +257,14 @@ async function originalCost(supabase: Admin, costRef: string, itemId: number | n
 
 type PartnerCtx = Awaited<ReturnType<typeof loadPartnerContext>>;
 
-/** 가져오기용: 찾거나(①~③, 찾으면 연결표에 추가) 만들거나(④). 같은 이름 2곳 이상이면 held */
-async function ensurePartner(supabase: Admin, e: IdcmapEvent, ctx: PartnerCtx): Promise<{ id: number; created: boolean } | { held: number }> {
+/** 가져오기용: 찾거나(①~③, 찾으면 연결표에 추가) 만들거나(⑤). 같은 이름 2곳 이상·비슷한 이름(④)이면 held */
+async function ensurePartner(supabase: Admin, e: IdcmapEvent, ctx: PartnerCtx): Promise<{ id: number; created: boolean } | { held: string }> {
   const plan = planPartner(e, ctx.keyMap, ctx.partners);
   if (plan.action === "linked") return { id: plan.partnerId, created: false };
-  if (plan.action === "ambiguous") return { held: plan.candidates.length };
+  if (plan.action === "ambiguous") {
+    const names = plan.candidates.map((c) => c.name).join(", ");
+    return { held: plan.reason === "same" ? `같은 이름 ${plan.candidates.length}곳` : `비슷한 거래처 있음: ${names}` };
+  }
   if (plan.action === "link") {
     const { error } = await supabase.from("acct_partner_idcmap_keys").upsert({ idcmap_key: e.partner_key, partner_id: plan.partnerId }, { onConflict: "idcmap_key" });
     if (error) throw new Error(`거래처 연결 실패 (${e.partner_name}): ${error.message}`);
@@ -303,9 +306,9 @@ export async function importPending(mode: "manual" | "auto") {
       }
       const partner = await ensurePartner(supabase, e, ctx);
       if ("held" in partner) {
-        // 같은 이름 거래처가 여러 곳: 추측하지 않고 건너뜀 ('가져감' 표시 안 함 → 다음 가져오기 때 다시 시도)
+        // 같은 이름 여러 곳·비슷한 이름 있음: 추측하지 않고 건너뜀 ('가져감' 표시 안 함 → 다음 가져오기 때 다시 시도)
         result.held++;
-        notes.add(`거래처 확인 필요: ${e.partner_name} (같은 이름 ${partner.held}곳)`);
+        notes.add(`거래처 확인 필요: ${e.partner_name} (${partner.held})`);
         result.notes = [...notes];
         continue;
       }

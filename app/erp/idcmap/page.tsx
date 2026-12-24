@@ -45,7 +45,7 @@ export default async function IdcmapImportPage() {
 
           {preview.held > 0 && (
             <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-              거래처를 골라 주세요 <strong>{preview.held}건</strong> — 같은 이름의 거래처가 여러 곳이라, 아래에서 고르기 전까지는 가져올 때 건너뛰어요.
+              거래처를 골라 주세요 <strong>{preview.held}건</strong> — 이름이 같거나 비슷한 거래처가 있어요. 아래에서 고르기 전까지는 가져올 때 건너뛰어요.
             </p>
           )}
 
@@ -53,7 +53,7 @@ export default async function IdcmapImportPage() {
             <section className="space-y-2 rounded-lg border p-4">
               <h2 className="font-medium">아직 연결 안 된 거래처</h2>
               <p className="text-xs text-muted-foreground">
-                가져올 때 이렇게 돼요 — ① 연결된 거래처 ② 사업자번호가 같은 거래처 1곳 ③ 이름이 같은 거래처 1곳(공백·(주)·주식회사 무시) ④ 없으면 새 거래처.
+                가져올 때 이렇게 돼요 — ① 연결된 거래처 ② 사업자번호가 같은 거래처 1곳 ③ 이름이 같은 거래처 1곳(공백·(주)·주식회사 무시) ④ 이름이 비슷한 거래처가 있으면 멈추고 물어봄 ⑤ 없으면 새 거래처.
                 다르게 하려면 기존 거래처를 골라 [연결]하거나 [새로 만들기]를 누르세요. 연결하거나 만들면 이 목록에서 빠지고 아래 &apos;이미 연결된 IDC맵 거래처&apos;로 옮겨져요.
                 거래처 이름(예: 관리자 이메일)이 틀렸으면 여기가 아니라 IDC맵 매입·매출 기록의 [수정]에서 먼저 고쳐 주세요.
               </p>
@@ -70,7 +70,7 @@ export default async function IdcmapImportPage() {
                         </span>
                       )}
                       {u.plan.action === "create" && <span className="text-muted-foreground">→ 새 거래처로 만듦</span>}
-                      {u.plan.action === "ambiguous" && <span className="font-medium text-amber-700">→ 같은 이름 {u.plan.candidates.length}곳 — 골라 주세요</span>}
+                      {u.plan.action === "ambiguous" && <span className="font-medium text-amber-700">→ {u.plan.reason === "same" ? `같은 이름 ${u.plan.candidates.length}곳` : "비슷한 거래처가 있어요"} — 골라 주세요</span>}
                       <span className="text-xs text-muted-foreground break-all">{u.key}</span>
                     </div>
                     <IdcmapPartnerLink
@@ -79,6 +79,7 @@ export default async function IdcmapImportPage() {
                       suggested={u.plan.action === "link" ? u.plan.partnerId : null}
                       partners={preview!.partners}
                       candidates={u.plan.action === "ambiguous" ? u.plan.candidates : undefined}
+                      candidateLabel={u.plan.action === "ambiguous" && u.plan.reason === "similar" ? "비슷한 이름" : "같은 이름"}
                     />
                   </li>
                 ))}
