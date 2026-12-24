@@ -3,6 +3,7 @@ import { readFileSync } from "fs";
 import { isMockMode } from "@/lib/db/is-mock";
 import { createAdminClient } from "@/lib/supabase/server";
 import { nextVoucherNo, vatFor } from "@/lib/erp/compute";
+import { qtyChangeError } from "@/lib/erp/line-qty";
 import { buildReturnVouchers, returnContext, type ReturnInput } from "@/lib/erp/returns";
 import { buildSampleData } from "@/lib/erp/sample-data";
 import type {
@@ -463,30 +464,39 @@ export async function changeVouchers(
 }
 
 /**
- * 현황 날짜 목록에서 단가만 바로 고치기: 줄마다 단가 → 금액 = 수량 × 단가, 부가세는 품목 과세 구분대로
+ * 현황 날짜 목록에서 단가·수량 바로 고치기: 금액 = 수량 × 단가, 부가세는 품목 과세 구분대로. 재고·잔액은 전표에서 계산되므로 따로 고칠 것 없음
  * 바꾼 뒤 그 전표에 단가 0원 줄이 없으면 IDC맵 메모의 '원가 확인 필요'도 지움
  */
-export async function changeLinePrices(changes: { voucherId: number; lineNo: number; unitPrice: number }[]): Promise<number> {
+export type LineChange = { voucherId: number; lineNo: number; unitPrice?: number; qty?: number };
+export async function changeLines(changes: LineChange[]): Promise<number> {
   const data = await loadErpData();
   const itemVat = new Map(data.items.map((i) => [i.id, i.vat_type]));
-  const byVoucher = new Map<number, Map<number, number>>();
+  const byVoucher = new Map<number, Map<number, LineChange>>();
   for (const c of changes) {
-    const m = byVoucher.get(c.voucherId) ?? new Map<number, number>();
-    m.set(c.lineNo, c.unitPrice);
+    const m = byVoucher.get(c.voucherId) ?? new Map<number, LineChange>();
+    m.set(c.lineNo, c);
     byVoucher.set(c.voucherId, m);
   }
-  for (const [vid, prices] of byVoucher) {
+  for (const [vid, edits] of byVoucher) {
     const v = data.vouchers.find((x) => x.id === vid);
     if (!v) throw new Error("전표를 찾을 수 없습니다. 새로고침해 주세요.");
-    if (v.kind !== "sale" && v.kind !== "purchase" && v.kind !== "estimate") throw new Error("매출·매입·견적 전표만 단가를 고칠 수 있어요.");
+    if (v.kind !== "sale" && v.kind !== "purchase" && v.kind !== "estimate") throw new Error("매출·매입·견적 전표만 단가·수량을 고칠 수 있어요.");
     const lines = data.lines.filter((l) => l.voucher_id === vid).sort((a, b) => a.line_no - b.line_no);
-    for (const no of prices.keys()) if (!lines.some((l) => l.line_no === no)) throw new Error("전표 줄을 찾을 수 없습니다. 새로고침해 주세요.");
+    for (const no of edits.keys()) if (!lines.some((l) => l.line_no === no)) throw new Error("전표 줄을 찾을 수 없습니다. 새로고침해 주세요.");
     const next = lines.map((l) => {
-      const price = prices.get(l.line_no);
-      if (price == null) return { item_id: l.item_id, description: l.description ?? "", qty: l.qty, unit_price: l.unit_price, amount: l.amount, vat: l.vat };
-      const amount = Math.round(Number(l.qty) * price);
+      const edit = edits.get(l.line_no);
+      if (!edit) return { item_id: l.item_id, description: l.description ?? "", qty: l.qty, unit_price: l.unit_price, amount: l.amount, vat: l.vat };
+      const price = edit.unitPrice ?? Number(l.unit_price);
+      const qty = edit.qty ?? Number(l.qty);
+      if (edit.qty !== undefined) {
+        const reason = qtyChangeError(Number(l.qty), qty);
+        if (reason) throw new Error(reason);
+        // 단가 없이 금액만 적힌 줄: 수량 × 0 으로 금액이 지워지지 않게
+        if (price === 0 && Number(l.amount) !== 0) throw new Error("단가 없이 금액만 적힌 줄이에요. 단가를 먼저 적거나 거래를 눌러 전표에서 고쳐 주세요.");
+      }
+      const amount = Math.round(qty * price);
       const vat = l.item_id != null ? vatFor(itemVat.get(l.item_id) ?? 1, amount) : Number(l.vat) ? Math.round(amount * 0.1) : 0;
-      return { item_id: l.item_id, description: l.description ?? "", qty: l.qty, unit_price: price, amount, vat };
+      return { item_id: l.item_id, description: l.description ?? "", qty, unit_price: price, amount, vat };
     });
     let memo = v.memo ?? "";
     if (next.every((l) => Number(l.unit_price) > 0)) memo = memo.replace(/ \(원가 확인 필요\)/g, "").replace(/ · 원가 확인 필요/g, "");
