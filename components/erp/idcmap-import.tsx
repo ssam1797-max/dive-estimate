@@ -44,6 +44,7 @@ export function IdcmapPartnerLink({
   suggested,
   partners,
   candidates,
+  candidateLabel = "같은 이름",
   name,
 }: {
   idcmapKey: string;
@@ -51,8 +52,9 @@ export function IdcmapPartnerLink({
   name: string;
   suggested: number | null;
   partners: { id: number; name: string; kind: string }[];
-  /** 같은 이름 거래처 (여러 곳일 때 위에 먼저) */
+  /** 이름이 같거나 비슷한 거래처 — 버튼으로 바로 연결 + 목록 맨 위 */
   candidates?: { id: number; name: string }[];
+  candidateLabel?: string;
 }) {
   const router = useRouter();
   const [value, setValue] = useState(suggested ? String(suggested) : "");
@@ -60,7 +62,7 @@ export function IdcmapPartnerLink({
   const [error, setError] = useState<string | null>(null);
   const candidateIds = new Set((candidates ?? []).map((c) => c.id));
   const partnerOptions: ComboboxOption[] = [
-    ...(candidates ?? []).map((p) => ({ value: String(p.id), label: `${p.name} (#${p.id})`, group: "같은 이름", rank: 0 })),
+    ...(candidates ?? []).map((p) => ({ value: String(p.id), label: `${p.name} (#${p.id})`, group: candidateLabel, rank: 0 })),
     ...partners.filter((p) => !candidateIds.has(p.id)).map((p) => ({ value: String(p.id), label: p.name, group: candidates?.length ? "전체" : undefined })),
   ];
   const run = (fn: () => Promise<{ ok: boolean; error: string | null }>) =>
@@ -71,7 +73,19 @@ export function IdcmapPartnerLink({
     });
   return (
     <span className="flex flex-wrap items-center gap-2">
-      {/* 이름(초성)으로 찾아 고르기 — 같은 이름 거래처는 맨 위 '같은 이름' 묶음 */}
+      {!!candidates?.length && (
+        <span className="flex w-full flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900">
+          <span>혹시 이 거래처인가요?</span>
+          {candidates.map((c) => (
+            <Button key={c.id} type="button" size="sm" disabled={pending} onClick={() => run(() => linkIdcmapPartnerAction(idcmapKey, c.id))}>
+              {c.name}
+              {candidates.some((o) => o.id !== c.id && o.name === c.name) && ` (#${c.id})`}
+            </Button>
+          ))}
+          <span className="text-xs">아니면 아래에서 다른 거래처를 고르거나 [새로 만들기]를 누르세요.</span>
+        </span>
+      )}
+      {/* 이름(초성)으로 찾아 고르기 — 같은·비슷한 이름 거래처는 맨 위 묶음 */}
       <Combobox
         options={partnerOptions}
         value={value}
