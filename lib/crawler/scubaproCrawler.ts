@@ -457,7 +457,8 @@ async function crawlItem(section: ScubaproSection, listItem: ScubaproListItem): 
   const choiceOptions = isSingleNonChoice(detail.options) ? [] : detail.options;
   const { colors, sizes, soldOut } = buildOptions(
     choiceOptions.map((o) => ({ label: o.label, stock: o.soldOut ? 0 : 1 })),
-    splitScubaproOptionLabel
+    splitScubaproOptionLabel,
+    name
   );
   const isSoldOut = detail.options.length > 0 && detail.options.every((o) => o.soldOut);
 

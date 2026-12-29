@@ -2,6 +2,7 @@ import "server-only";
 import axios from "axios";
 import * as cheerio from "cheerio";
 import { comboKey, stockKey, type OptionSoldOut } from "@/lib/equipment/optionStock";
+import { flattenSplit, hasOptionPrice, type OptionSplit } from "@/lib/equipment/optionAxes";
 import { INTEROCEAN_SOURCES, type InteroceanSource } from "@/lib/equipment/interoceanSources";
 
 /**
@@ -313,7 +314,8 @@ function addStock(
 export function buildStockCounts(
   options: InteroceanOption[],
   ownStock: number | null,
-  ownStockAtLeast: boolean
+  ownStockAtLeast: boolean,
+  productName = ""
 ): { stock: Record<string, number>; stockAtLeast: string[] } {
   const stock: Record<string, number> = {};
   const atLeast = new Set<string>();
@@ -321,8 +323,9 @@ export function buildStockCounts(
     if (ownStock !== null) addStock(stock, atLeast, stockKey("", ""), { stock: ownStock, atLeast: ownStockAtLeast });
     return { stock, stockAtLeast: [...atLeast] };
   }
+  const split = flattenSplit(options, splitOptionLabel, productName) ?? splitOptionLabel;
   for (const option of options) {
-    const { color, size } = splitOptionLabel(option.label);
+    const { color, size } = split(option.label);
     if (color && size) addStock(stock, atLeast, stockKey(color, size), option);
     if (color) addStock(stock, atLeast, stockKey(color, ""), option);
     if (size) addStock(stock, atLeast, stockKey("", size), option);
@@ -335,16 +338,26 @@ export function buildStockCounts(
  * 옵션 목록(라벨 + 재고)에서 색상/사이즈 목록과 옵션별 품절을 만든다.
  * 스쿠버프로(scubapro.co.kr)도 같은 규칙을 쓰고, 라벨을 나누는 방식만
  * split 으로 바꿔 넘긴다(lib/crawler/scubaproCrawler.ts).
+ * 두 칸으로 나누면 고를 수 없는 옵션이 생기는 상품은 한 칸으로 합친다
+ * (lib/equipment/optionAxes.ts).
  */
 export function buildOptions(
-  options: { label: string; stock: number }[],
-  split: (label: string) => { color: string | null; size: string | null } = splitOptionLabel
+  rawOptions: { label: string; stock: number }[],
+  baseSplit: OptionSplit = splitOptionLabel,
+  productName = ""
 ): {
   colors: string[];
   sizes: string[];
   soldOut: OptionSoldOut;
   allSoldOut: boolean;
 } {
+  const flat = flattenSplit(rawOptions, baseSplit, productName);
+  const split = flat ?? baseSplit;
+  // 합치면서 금액이 다른 옵션까지 기본 가격으로 열리지 않게 품절로 둔다.
+  const options = flat
+    ? rawOptions.map((o) => (hasOptionPrice(o.label) ? { ...o, stock: 0 } : o))
+    : rawOptions;
+
   const colors: string[] = [];
   const sizes: string[] = [];
   const stockByCombo = new Map<string, number>();
@@ -401,11 +414,16 @@ async function crawlItem(
     if (!source.detailBrandPattern.test(detail.detailBrand)) return null;
   }
   const name = cleanInteroceanName(listItem.rawName, source);
-  const { colors, sizes, soldOut, allSoldOut } = buildOptions(detail.options);
+  const { colors, sizes, soldOut, allSoldOut } = buildOptions(detail.options, splitOptionLabel, name);
 
   const noStock =
     detail.options.length > 0 ? allSoldOut : detail.ownStock !== null && detail.ownStock <= 0;
-  const { stock, stockAtLeast } = buildStockCounts(detail.options, detail.ownStock, detail.ownStockAtLeast);
+  const { stock, stockAtLeast } = buildStockCounts(
+    detail.options,
+    detail.ownStock,
+    detail.ownStockAtLeast,
+    name
+  );
 
   return {
     itemId: listItem.itemId,
