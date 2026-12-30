@@ -67,6 +67,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
       catalog_year,
       override_discount_rate,
       price_cost,
+      no_shipping,
     } = parsed.data;
 
     try {
@@ -80,6 +81,8 @@ export async function PUT(request: Request, { params }: RouteParams) {
         catalog_year: catalog_year ?? null,
         override_discount_rate: override_discount_rate ?? null,
         price_cost: price_cost ?? null,
+        // 옛 화면이 이 값을 보내지 않아도 체크가 풀리지 않게, 받은 때만 바꾼다
+        ...(no_shipping === undefined ? {} : { no_shipping }),
       });
       return NextResponse.json({ ok: true });
     } catch (error) {

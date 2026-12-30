@@ -55,6 +55,8 @@ export interface MockEquipment {
   price_center_overridden?: boolean;
   /** 원가(COST 등급). 관리자가 직접 입력, 동기화가 절대 안 건드림. */
   price_cost?: number | null;
+  /** 택배비 없음(수리·대여 등 보낼 물건이 없는 품목). */
+  no_shipping?: boolean;
   created_at: string;
   updated_at: string;
 }

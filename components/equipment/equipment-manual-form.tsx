@@ -10,7 +10,9 @@ import { Select } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BrandField } from "@/components/equipment/brand-field";
 import { CategoryField } from "@/components/equipment/category-field";
+import { NoShippingField } from "@/components/equipment/no-shipping-field";
 import { TagInput } from "@/components/equipment/tag-input";
+import { REPAIR_CATEGORY } from "@/lib/equipment/constants";
 
 interface EquipmentManualFormProps {
   initialBrands: string[];
@@ -32,6 +34,7 @@ const EMPTY_FORM = {
   catalogYear: CURRENT_YEAR,
   /** 빈 문자열이면 예외 할인율 없음(브랜드 기본 할인율 적용) — 저장 시 null로 변환. */
   overrideDiscountRate: "",
+  noShipping: false,
 };
 
 export function EquipmentManualForm({
@@ -50,6 +53,14 @@ export function EquipmentManualForm({
   const set = <K extends keyof typeof EMPTY_FORM>(key: K, value: (typeof EMPTY_FORM)[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => ({ ...prev, [key]: undefined }));
+  };
+
+  /** 카테고리를 '수리'로 바꾸면 택배비 없음을 켜고, 수리에서 다른 것으로 바꾸면 끈다. */
+  const setCategory = (category: string) => {
+    const was = form.category.trim() === REPAIR_CATEGORY;
+    const is = category.trim() === REPAIR_CATEGORY;
+    set("category", category);
+    if (was !== is) set("noShipping", is);
   };
 
   const validate = (): boolean => {
@@ -89,6 +100,7 @@ export function EquipmentManualForm({
           catalog_year: form.catalogYear,
           override_discount_rate:
             form.overrideDiscountRate === "" ? null : Number(form.overrideDiscountRate),
+          no_shipping: form.noShipping,
         }),
       });
 
@@ -143,7 +155,7 @@ export function EquipmentManualForm({
             <div className="flex flex-col gap-2">
               <CategoryField
                 value={form.category}
-                onChange={(v) => set("category", v)}
+                onChange={setCategory}
                 disabled={isSubmitting}
               />
               {errors.category && (
@@ -249,6 +261,14 @@ export function EquipmentManualForm({
               )}
             </div>
           </div>
+
+          <NoShippingField
+            id="no-shipping"
+            category={form.category}
+            checked={form.noShipping}
+            onChange={(v) => set("noShipping", v)}
+            disabled={isSubmitting}
+          />
 
           {/* 피드백 */}
           {feedback && status === "success" && (

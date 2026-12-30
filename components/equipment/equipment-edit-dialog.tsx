@@ -17,7 +17,9 @@ import {
 } from "@/components/ui/dialog";
 import { BrandField } from "@/components/equipment/brand-field";
 import { CategoryField } from "@/components/equipment/category-field";
+import { NoShippingField } from "@/components/equipment/no-shipping-field";
 import { TagInput } from "@/components/equipment/tag-input";
+import { REPAIR_CATEGORY } from "@/lib/equipment/constants";
 import {
   PRICE_TIERS,
   PRICE_TIER_LABELS,
@@ -52,6 +54,7 @@ interface FormState {
   /** 원가(COST 등급). 빈 문자열이면 미입력(null) — 자동 동기화가 절대 건드리지
    *  않는 값이라, 소비자가/할인율과 달리 수정 저장 때만 반영된다. */
   priceCost: string;
+  noShipping: boolean;
 }
 
 function fmtWon(value: number): string {
@@ -169,6 +172,7 @@ export function EquipmentEditDialog({
           catalog_year: number | null;
           override_discount_rate: number | null;
           price_cost: number | null;
+          no_shipping?: boolean;
         };
 
         setForm({
@@ -182,6 +186,7 @@ export function EquipmentEditDialog({
           overrideDiscountRate:
             eq.override_discount_rate == null ? "" : String(eq.override_discount_rate),
           priceCost: eq.price_cost == null ? "" : String(eq.price_cost),
+          noShipping: eq.no_shipping ?? false,
         });
         setDiscountMap(
           buildDiscountPolicyMap(
@@ -216,6 +221,14 @@ export function EquipmentEditDialog({
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
     setErrors((prev) => ({ ...prev, [key]: undefined }));
+  };
+
+  /** 카테고리를 '수리'로 바꾸면 택배비 없음을 켜고, 수리에서 다른 것으로 바꾸면 끈다. */
+  const setCategory = (category: string) => {
+    const was = form?.category.trim() === REPAIR_CATEGORY;
+    const is = category.trim() === REPAIR_CATEGORY;
+    set("category", category);
+    if (was !== is) set("noShipping", is);
   };
 
   const validate = (current: FormState): boolean => {
@@ -261,6 +274,7 @@ export function EquipmentEditDialog({
           override_discount_rate:
             form.overrideDiscountRate === "" ? null : Number(form.overrideDiscountRate),
           price_cost: form.priceCost === "" ? null : Number(form.priceCost),
+          no_shipping: form.noShipping,
         }),
       });
       const data: unknown = await res.json();
@@ -321,7 +335,7 @@ export function EquipmentEditDialog({
               <div className="flex flex-col gap-2">
                 <CategoryField
                   value={form.category}
-                  onChange={(v) => set("category", v)}
+                  onChange={setCategory}
                   disabled={isSubmitting}
                 />
                 {errors.category && (
@@ -455,6 +469,14 @@ export function EquipmentEditDialog({
                 ))}
               </Select>
             </div>
+
+            <NoShippingField
+              id="edit-no-shipping"
+              category={form.category}
+              checked={form.noShipping}
+              onChange={(v) => set("noShipping", v)}
+              disabled={isSubmitting}
+            />
 
             {submitError && <p className="text-sm text-destructive">{submitError}</p>}
 
