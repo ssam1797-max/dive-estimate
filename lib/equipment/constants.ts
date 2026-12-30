@@ -26,8 +26,12 @@ export const EQUIPMENT_CATEGORIES = [
   "부속품",
   "소모품",
   "악세서리",
+  "수리",
   "기타",
 ] as const;
+
+/** 오버홀·테스트 등 수리 품목. IDC맵에는 "택배비 없음"을 체크한 것만 나간다. */
+export const REPAIR_CATEGORY = "수리";
 
 /**
  * 카테고리별로 흔히 쓰이는 다른 표기(구어체/줄임말). 표준 카테고리명은 하나로

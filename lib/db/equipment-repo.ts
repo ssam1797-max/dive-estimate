@@ -393,6 +393,8 @@ export interface InsertEquipmentData {
    *  생략하면(undefined) 기존 값을 그대로 둔다(updateEquipment)/null로
    *  시작한다(insertEquipment). */
   price_cost?: number | null;
+  /** 택배비 없음. 생략하면 수정 때는 기존 값 유지, 등록 때는 false(DB 기본값). */
+  no_shipping?: boolean;
 }
 
 /**
@@ -461,6 +463,7 @@ export async function getEquipmentById(id: string): Promise<EquipmentDetail | nu
       catalog_year: row.catalog_year,
       override_discount_rate: row.override_discount_rate ?? null,
       price_cost: row.price_cost ?? null,
+      no_shipping: row.no_shipping ?? false,
     };
   }
   const { createAdminClient } = await import("@/lib/supabase/server");
@@ -468,7 +471,7 @@ export async function getEquipmentById(id: string): Promise<EquipmentDetail | nu
   const { data: row, error } = await supabase
     .from("equipment")
     .select(
-      "id, brand, category, name, price_retail, colors, sizes, catalog_year, override_discount_rate, price_cost"
+      "id, brand, category, name, price_retail, colors, sizes, catalog_year, override_discount_rate, price_cost, no_shipping"
     )
     .eq("id", id)
     .maybeSingle();
@@ -486,6 +489,7 @@ export async function getEquipmentById(id: string): Promise<EquipmentDetail | nu
     override_discount_rate:
       row.override_discount_rate == null ? null : Number(row.override_discount_rate),
     price_cost: row.price_cost == null ? null : Number(row.price_cost as number | string | null),
+    no_shipping: Boolean(row.no_shipping),
   };
 }
 

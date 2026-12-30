@@ -66,6 +66,8 @@ export const equipmentCreateSchema = z.object({
     .min(0, "원가는 0 이상이어야 합니다.")
     .nullable()
     .optional(),
+  /** 택배비 없음(수리·대여 등). 보내지 않으면 기존 값을 그대로 둔다. */
+  no_shipping: z.boolean().optional(),
 });
 
 export type EquipmentCreateInput = z.infer<typeof equipmentCreateSchema>;
